@@ -135,6 +135,54 @@ const E = require('../src/engine.js')(),
     ok((await page.locator('#pinlayer > g').count()) === 8, '8 first spots shown');
     await page.click('#pins');
 
+    // the two sliders
+    const slide = async (id, to) => {
+      await page.focus('#' + id);
+      await page.keyboard.press('Home');
+      for (let i = 0; i < to; i++) await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(60);
+      await ready();
+    };
+    const says = async id => page.textContent(`#${id}v`),
+      rows = async () => page.textContent('#checks');
+    await slide('tiles', 6);
+    ok(
+      (await says('tiles')) === '6 matching pairs touch' &&
+        (await rows()).includes('6 pairs of matching tiles touch') &&
+        !(await page.locator('#checks .bad').count()),
+      'resource slider: 6 pairs touch, no false warning'
+    );
+    await slide('dots', 6);
+    ok(
+      (await says('dots')) === 'Resources up to 7 dots apart' &&
+        (await rows()).includes('7 dots apart') &&
+        (await page.textContent('#mh')) === 'Market',
+      'dot slider: resources 7 dots apart, score ' + (await page.textContent('#total'))
+    );
+    const varied = await code(),
+      other2 = await browser.newPage();
+    await other2.goto(site + varied);
+    await other2.waitForFunction(() => document.body.classList.contains('ready'));
+    ok(
+      !(await other2.locator('#checks .bad').count()) && (await other2.inputValue('#tiles')) === '0',
+      'a varied board opens from a link without warnings'
+    );
+    await other2.close();
+    await page.reload();
+    await ready();
+    ok(
+      (await page.inputValue('#tiles')) === '6' &&
+        (await page.inputValue('#dots')) === '6' &&
+        (await code()) === varied,
+      'reload keeps the sliders'
+    );
+    await slide('tiles', 0);
+    await slide('dots', 0);
+    ok(
+      (await rows()).includes('No matching tiles touch') && (await page.textContent('#mh')) === 'Even market',
+      'sliders back to the left give an even board, score ' + (await page.textContent('#total'))
+    );
+
     const now = await code();
     await page.click('#copy');
     const link = await page.evaluate(() => navigator.clipboard.readText());

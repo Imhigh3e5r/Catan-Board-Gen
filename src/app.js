@@ -36,13 +36,15 @@
     seats: 4,
     desert: 'any',
     harbors: 'shuffled',
+    tiles: 0,
+    dots: 0,
     hist: [],
     at: -1,
     lit: -1,
     pins: false,
     swap: false,
     pick: -1
-  }; // hist: { c: board code, t: boards tested }
+  }; // tiles, dots: the two sliders, 0-10. hist: { c: board code, t: boards tested, v: [tiles, dots] it was made with }
   let board = null,
     score = null,
     busy = false,
@@ -102,7 +104,7 @@
   }
   function search(tick) {
     const mode = modeOf(S.seats),
-      opt = { desert: S.desert, harbors: S.harbors, seats: S.seats },
+      opt = { desert: S.desert, harbors: S.harbors, seats: S.seats, tiles: S.tiles, dots: S.dots },
       id = ++job;
     let seed;
     try {
@@ -213,6 +215,22 @@
     l.forEach(x => x.sort((p, q) => E.PIP[q] - E.PIP[p] || p - q));
     return l;
   }
+  // the lowest slider positions that explain a board, for boards that came in through a link or a code
+  function guess(b, raw) {
+    const w = E.WILD[b.mode],
+      first = ok => {
+        let i = 0;
+        while (i < E.STOPS && !ok(i)) i++;
+        return i;
+      };
+    return [
+      first(i => raw.clump <= w.pairs[i] && raw.far <= w.reach[i]),
+      first(
+        i => raw.gap <= w.gap[i] && raw.red <= w.red[i] && raw.top <= w.top[i] && (i > 3 || (!raw.same && !raw.low))
+      )
+    ];
+  }
+  const touching = n => `${n} pair${n > 1 ? 's' : ''} of matching tiles touch${n > 1 ? '' : 'es'}`;
   function panel() {
     const b = board,
       sc = score,
@@ -224,8 +242,12 @@
       most = Math.max(...dots),
       least = Math.min(...dots),
       bad = E.broken(b.mode, b, own),
+      gap = most - least,
+      [vt, vd] = b.v,
+      may = E.WILD[b.mode],
       tested = S.hist[S.at].t;
     $('total').textContent = Math.round(sc.total);
+    $('mh').textContent = gap > 1 ? 'Market' : 'Even market';
     $('of').textContent = tested ? `best of ${fmt(tested)} tested` : 'out of 100';
     $('market').innerHTML = hs
       .map(
@@ -235,38 +257,38 @@
       .join('');
     const wrong = {
         market:
-          (bad.includes('market') &&
+          (gap > may.gap[vd] &&
             `${NAME[dots.indexOf(most)]} pays ${most} dots, ${low(dots.indexOf(least))} only ${least}`) ||
-          (bad.includes('stack') && 'One resource has the same number twice, or too many 6s and 8s'),
+          (!vd && bad.includes('stack') && 'One resource has the same number twice, or too many 6s and 8s'),
         spread:
-          (raw.clump && `${raw.clump} pair${raw.clump > 1 ? 's' : ''} of matching tiles touch`) ||
-          (raw.far > 4 && `Some spots are ${raw.far} roads away from a resource`),
+          (raw.clump > may.pairs[vt] && touching(raw.clump)) ||
+          (raw.far > may.reach[vt] && `Some spots are ${raw.far} roads away from a resource`),
         numbers:
-          (raw.red && 'A 6 or 8 touches another 6 or 8') ||
-          (raw.same && 'Two matching numbers touch') ||
-          (raw.over && `One spot is worth ${raw.top} dots, too strong`) ||
-          (raw.low && 'A 2 and a 12 touch, that corner is dead'),
+          (raw.red > may.red[vd] && 'A 6 or 8 touches another 6 or 8') ||
+          (vd < 4 && raw.same && 'Two matching numbers touch') ||
+          (raw.top > may.top[vd] && `One spot is worth ${raw.top} dots, too strong`) ||
+          (vd < 4 && raw.low && 'A 2 and a 12 touch, that corner is dead'),
         harbors:
           (raw.own && 'A 2:1 harbor sits on its own resource') ||
           (raw.side && !own && 'Two matching harbors sit side by side') ||
           (raw.port && 'One harbor only touches weak tiles')
       },
       fine = {
-        market: `Richest and poorest resource are ${most === least ? 'equal' : '1 dot apart'} on the map, and players collect them ${raw.inplay < 0.08 ? 'evenly' : raw.inplay < 0.16 ? 'almost evenly' : 'a bit unevenly'}`,
-        spread: `No matching tiles touch. Every resource is within ${raw.far} roads of any spot`,
+        market: `Richest and poorest resource are ${gap ? `${gap} dot${gap > 1 ? 's' : ''} apart` : 'equal'} on the map, and players collect them ${raw.inplay < 0.08 ? 'evenly' : raw.inplay < 0.16 ? 'almost evenly' : raw.inplay < 0.3 ? 'a bit unevenly' : 'unevenly'}`,
+        spread: `${raw.clump ? touching(raw.clump) : 'No matching tiles touch'}. Every resource is within ${raw.far} roads of any spot`,
         openings:
           sc.part.openings >= 85
             ? 'First and last pick start about equally strong'
             : sc.part.openings >= 60
               ? 'One seat starts a little stronger'
               : 'One seat starts clearly stronger',
-        numbers: `No 6 or 8 touching, no matching numbers touching. Best spot is ${raw.top} dots${raw.pocket ? ', and one spot only touches weak tiles' : ''}`,
+        numbers: `${raw.red ? `6s and 8s touch in ${raw.red} place${raw.red > 1 ? 's' : ''}` : raw.same ? 'No 6 or 8 touching' : 'No 6 or 8 touching, no matching numbers touching'}. Best spot is ${raw.top} dots${raw.pocket ? ', and one spot only touches weak tiles' : ''}`,
         harbors: 'No 2:1 harbor touches its own resource'
       };
     trouble = ['spread', 'numbers', 'harbors', 'market'].map(k => wrong[k]).filter(Boolean);
     $('checks').innerHTML = CHECK.map(
       ([k, t]) =>
-        `<li class="${wrong[k] ? 'bad low' : sc.part[k] < 50 ? 'low' : ''}"><b>${t}</b><em>${Math.round(sc.part[k])}</em><span class="tr"><i style="width:${sc.part[k]}%"></i></span><small>${wrong[k] || fine[k]}</small></li>`
+        `<li class="${wrong[k] ? 'bad low' : sc.part[k] < 50 && !{ market: vd, numbers: vd, spread: vt }[k] ? 'low' : ''}"><b>${t}</b><em>${Math.round(sc.part[k])}</em><span class="tr"><i style="width:${sc.part[k]}%"></i></span><small>${wrong[k] || fine[k]}</small></li>`
     ).join('');
     hist();
     const st = E.showDraft(g, b.res, b.num, b.harb, b.seats),
@@ -310,6 +332,18 @@
   function marks() {
     for (const k of ['seats', 'desert', 'harbors'])
       for (const x of $(k).children) x.setAttribute('aria-pressed', String(S[k]) === x.dataset.v);
+    const w = E.WILD[modeOf(S.seats)],
+      n = w.pairs[S.tiles],
+      say = {
+        tiles: n ? `${n} matching pair${n > 1 ? 's touch' : ' touches'}` : 'No matching tiles touch',
+        dots: S.dots ? `Resources up to ${w.gap[S.dots]} dots apart` : 'Resources within 1 dot'
+      };
+    for (const k in say) {
+      $(k).value = S[k];
+      $(k).style.setProperty('--at', S[k] / E.STOPS);
+      $(k).setAttribute('aria-valuetext', say[k]);
+      $(k + 'v').textContent = say[k];
+    }
   }
   function hist() {
     const el = $('hist'),
@@ -349,7 +383,8 @@
     $('formula').innerHTML =
       `<ul class="fx">${CHECK.map(([k, t]) => `<li><b>${pc(k)}</b><p><strong>${t}.</strong> ${say[k]}</p></li>`).join('')}</ul>
       <div class="fx"><p>Numbers are dealt out evenly first. Then the search tries thousands of layouts and keeps the best one. Random boards score about ${Math.round(H.mid)}, and the luckiest of ${fmt(H.n)} got ${Math.round(H.max)}.</p>
-      <p><strong>Does it play better?</strong> Bots played ${fmt(BOTS.games)} full games to find out. Here are the ${board.seats}-player results. Shorter is fairer.</p>
+      <p><strong>The sliders.</strong> These are the rules with both sliders all the way left. Slide right and the search aims for that much variety instead. Fair starts and harbors still count in full, so a wild board is wild for everyone.</p>
+      <p><strong>Does it play better?</strong> Bots played ${fmt(BOTS.games)} full games to find out, with both sliders left. Here are the ${board.seats}-player results. Shorter is fairer.</p>
       ${[
         ['Games where one resource paid under half the average', bot.dry, '%'],
         ['Extra wins for the best seat over the worst, per 100 games', bot.seat, '']
@@ -368,13 +403,21 @@
     el.classList.toggle('lit', S.lit >= 0);
     el.classList.toggle('swap', S.swap);
     if (S.swap) {
-      const P = E.G[board.mode].pairs;
+      const P = E.G[board.mode].pairs,
+        may = E.WILD[board.mode],
+        [vt, vd] = board.v,
+        over = { tiles: score.raw.clump > may.pairs[vt], same: vd < 4, red: score.raw.red > may.red[vd] };
       for (let i = 0; i < P.length; i += 2) {
         const a = P[i],
           c = P[i + 1],
           x = board.num[a],
           y = board.num[c];
-        if (board.res[a] === board.res[c] || (x && x === y) || (E.PIP[x] === 5 && E.PIP[y] === 5)) bang.add(a).add(c);
+        if (
+          (over.tiles && board.res[a] === board.res[c]) ||
+          (over.same && x && x === y) ||
+          (over.red && E.PIP[x] === 5 && E.PIP[y] === 5)
+        )
+          bang.add(a).add(c);
       }
     }
     el.querySelectorAll('.hx').forEach(t => {
@@ -408,6 +451,7 @@
     S.seats = b.seats;
     board = b;
     score = E.evaluate(b.mode, b, b.seats);
+    b.v = now.v = now.v || guess(b, score.raw);
     const el = $('board');
     el.setAttribute('viewBox', BOX[b.mode].join(' '));
     el.classList.remove('deal');
@@ -425,15 +469,23 @@
       if (location.protocol !== 'about:' && location.hash !== '#b-' + now.c) location.replace('#b-' + now.c);
     } catch {}
   }
-  function push(c, t = 0) {
+  function push(c, t = 0, v) {
     S.hist = S.hist
       .slice(0, S.at + 1)
-      .concat({ c, t })
+      .concat({ c, t, v })
       .slice(-40);
     S.at = S.hist.length - 1;
     S.pick = -1;
   }
-  const state = () => ({ seats: S.seats, desert: S.desert, harbors: S.harbors, hist: S.hist, at: S.at });
+  const state = () => ({
+    seats: S.seats,
+    desert: S.desert,
+    harbors: S.harbors,
+    tiles: S.tiles,
+    dots: S.dots,
+    hist: S.hist,
+    at: S.at
+  });
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(state()));
@@ -445,7 +497,8 @@
       $('board').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
   };
   const nap = ms => new Promise(f => setTimeout(f, ms));
-  async function fresh() {
+  async function fresh(stay) {
+    // stay: a slider was moved, so leave the page where it is as long as most of the map is in view
     if (busy) {
       if (drop) again = true;
       return;
@@ -454,7 +507,7 @@
     drop = false;
     const go = $('go'),
       t0 = performance.now();
-    let r;
+    let r, v;
     $('tip').hidden = true;
     S.lit = S.pick = -1;
     S.swap = false;
@@ -464,6 +517,7 @@
     go.textContent = 'Testing boards';
     do {
       again = drop = false;
+      v = [S.tiles, S.dots];
       try {
         r = await search(n => {
           go.textContent = `${fmt(n)} tested`;
@@ -486,9 +540,10 @@
       note('The search stopped. Tap New board to try again.', true);
       return;
     }
-    push(r.code, r.tested);
+    push(r.code, r.tested, v);
     show(true);
-    toMap();
+    const at = $('board').getBoundingClientRect();
+    if (stay !== true || at.top + at.height * 0.4 < 0) toMap();
     $('live').textContent = `New board, balance ${Math.round(score.total)} out of 100`;
   }
   const instead = () => {
@@ -542,6 +597,20 @@
         drop = false;
       } else fresh();
     };
+  for (const k of ['tiles', 'dots']) {
+    $(k).oninput = () => {
+      S[k] = +$(k).value;
+      marks();
+    };
+    $(k).onchange = () => {
+      S[k] = +$(k).value;
+      marks();
+      if (busy) {
+        again = true;
+        drop = false;
+      } else fresh(true);
+    };
+  }
   $('market').onclick = e => {
     const x = e.target.closest('button');
     if (!x) return;
@@ -568,7 +637,7 @@
       a = S.pick;
     [b.res[a], b.res[h]] = [b.res[h], b.res[a]];
     [b.num[a], b.num[h]] = [b.num[h], b.num[a]];
-    push(E.encode(b, board.seats));
+    push(E.encode(b, board.seats), 0, board.v); // still measured against the sliders it was made with
     show(false);
     $('board').querySelector(`[data-h="${h}"]`)?.focus({ preventScroll: true });
   }
@@ -755,12 +824,16 @@
       if ([3, 4, 5, 6].includes(s.seats)) S.seats = s.seats;
       if (['any', 'center', 'coast'].includes(s.desert)) S.desert = s.desert;
       if (['shuffled', 'printed'].includes(s.harbors)) S.harbors = s.harbors;
+      const stop = x => (Number.isInteger(x) && x >= 0 && x <= E.STOPS ? x : 0);
+      S.tiles = stop(s.tiles);
+      S.dots = stop(s.dots);
       for (const x of Array.isArray(s.hist) ? s.hist.slice(-40) : []) {
         const b = typeof x?.c === 'string' && E.decode(x.c);
         if (b)
           S.hist.push({
             c: E.encode(b, modeOf(x.s) === b.mode && [3, 4, 5, 6].includes(x.s) ? x.s : b.seats),
-            t: Number.isFinite(x.t) ? x.t : 0
+            t: Number.isFinite(x.t) ? x.t : 0,
+            v: Array.isArray(x.v) ? [stop(x.v[0]), stop(x.v[1])] : undefined
           });
       } // x.s: older saves kept the player count beside the code
       S.at = Math.min(S.hist.length - 1, Number.isInteger(s.at) && s.at >= 0 ? s.at : S.hist.length - 1);

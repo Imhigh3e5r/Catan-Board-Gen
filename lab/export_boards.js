@@ -1,16 +1,17 @@
-// node export_boards.js out.txt seats n [harbors] [desert] [seed0]   -> one board per line in the shared text format
+// node export_boards.js out.txt seats n [harbors] [desert] [seed0] [tiles] [dots]   -> one board per line in the shared text format
+// tiles and dots are the two sliders, 0 to 10
 const E = require('../src/engine.js')(),
   fs = require('fs');
-const [, , out, seats, n, harbors = 'shuffled', desert = 'any', seed0 = '1'] = process.argv;
+const [, , out, seats, n, harbors = 'shuffled', desert = 'any', seed0 = '1', tiles = '0', dots = '0'] = process.argv;
 const mode = +seats < 5 ? 'base' : 'big',
   g = E.G[mode],
   L = [];
 for (let i = 0; i < +n; i++) {
-  const r = E.generate(mode, { seats: +seats, harbors, desert }, +seed0 * 100000 + i),
+  const r = E.generate(mode, { seats: +seats, harbors, desert, tiles: +tiles, dots: +dots }, +seed0 * 100000 + i),
     b = r.board;
   L.push(
     [
-      `${mode}${seats}-${harbors[0]}${desert[0]}-${i}`,
+      `${mode}${seats}-${harbors[0]}${desert[0]}${tiles}.${dots}-${i}`,
       mode,
       g.N,
       ...g.hexes.flatMap((h, k) => [h.q, h.r, b.res[k], b.num[k]]),

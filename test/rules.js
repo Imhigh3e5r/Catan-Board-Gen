@@ -103,6 +103,55 @@ for (const seats of [3, 4, 5, 6])
         }
       }
 
+// the two sliders: count touching pairs and dots here, without the engine's own measuring, and compare with what was asked for
+function variety(board) {
+  const g = E.G[board.mode],
+    at = new Map(g.hexes.map((h, i) => [`${h.q},${h.r}`, i])),
+    dots = [0, 0, 0, 0, 0];
+  let pairs = 0;
+  board.res.forEach((r, i) => {
+    if (r < 5) dots[r] += DOTS[board.num[i]];
+    STEPS.forEach(([q, s]) => {
+      const j = at.get(`${g.hexes[i].q + q},${g.hexes[i].r + s}`);
+      if (j > i && board.res[j] === r) pairs++;
+    });
+  });
+  return { pairs, gap: Math.max(...dots) - Math.min(...dots) };
+}
+let wild = 0,
+  missed = 0;
+for (const seats of [3, 4, 5, 6])
+  for (const [tiles, dots] of [
+    [1, 0],
+    [6, 0],
+    [10, 0],
+    [0, 1],
+    [0, 6],
+    [0, 10],
+    [3, 3],
+    [6, 6],
+    [10, 10]
+  ])
+    for (const harbors of ['shuffled', 'printed']) {
+      const mode = seats < 5 ? 'base' : 'big',
+        made = E.generate(mode, { seats, tiles, dots, harbors }, 5000 + tiles * 20 + dots),
+        got = variety(made.board),
+        bad = problems(made.board, harbors === 'printed').filter(p =>
+          /wrong|desert and|2:1 harbor|side by side/.test(p)
+        );
+      if (got.pairs !== E.WILD[mode].pairs[tiles])
+        bad.push(`${got.pairs} pairs touch, wanted ${E.WILD[mode].pairs[tiles]}`);
+      if (dots ? got.gap !== E.WILD[mode].gap[dots] : got.gap > 1)
+        bad.push(`dots ${got.gap} apart, wanted ${E.WILD[mode].gap[dots]}`);
+      wild++;
+      if (bad.length) {
+        missed++;
+        console.log(
+          `MISSED ${seats} players, sliders ${tiles} and ${dots}, ${harbors} harbors: ${[...new Set(bad)].join('; ')}`
+        );
+      }
+    }
+
 // the checks themselves have to work: a plain random shuffle must fail nearly always
 const dice = E.rng(1);
 let caught = 0;
@@ -111,4 +160,5 @@ for (let i = 0; i < 200; i++) if (problems(E.randomBoard(i % 2 ? 'big' : 'base',
 console.log(
   `${boards} boards, ${broken} broken, lowest score ${lowest.toFixed(1)}, ${((Date.now() - started) / 1000).toFixed(0)} s. Random shuffles caught: ${caught} of 200.`
 );
-if (broken || caught < 199 || lowest < 80) process.exit(1);
+console.log(`${wild} boards with the sliders up, ${missed} missed what was asked for.`);
+if (broken || missed || caught < 199 || lowest < 80) process.exit(1);

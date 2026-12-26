@@ -89,8 +89,19 @@
         </div>
       </section>
       <div class="info">
-        <section>
-          <h2>Even market</h2>
+        <section class="wild wide" aria-label="Variability">
+          <div class="sl">
+            <label for="tiles">Resource variability</label><output id="tilesv" for="tiles"></output>
+            <input type="range" id="tiles" min="0" max="10" step="1" value="0" />
+          </div>
+          <div class="sl">
+            <label for="dots">Dot variability</label><output id="dotsv" for="dots"></output>
+            <input type="range" id="dots" min="0" max="10" step="1" value="0" />
+          </div>
+          <p>All the way left is the fairest board. The mark is a normal random shuffle.</p>
+        </section>
+        <section class="mkt">
+          <h2 id="mh">Even market</h2>
           <p>Longer bar, pays more often. Tap one to find it on the map.</p>
           <div class="mk" id="market"></div>
         </section>

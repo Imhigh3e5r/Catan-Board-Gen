@@ -591,6 +591,7 @@ function makeEngine() {
     }
     few += Math.max(0, gm / 2 - gl);
     out.low = low;
+    out.few = few;
     out.pocket = pocket;
     out.two = two;
     out.port = port;
@@ -1100,13 +1101,97 @@ function makeEngine() {
       }
   }
 
+  /* ---------- the two sliders ----------
+     0 is the even board. 6 is about as varied as a plain random shuffle, 10 is as wild as the wildest of 20,000 of them.
+     Resources: pairs of matching tiles that touch, and how many roads away a resource may be.
+     Dots: gap between the richest and the poorest resource, heat (how much one part of the map differs from another),
+     how many 6s and 8s may touch, and the strongest spot allowed. Whatever the sliders say, the search still wants fair starts. */
+  const STOPS = 10;
+  const WILD = {
+    base: {
+      pairs: [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 14],
+      reach: [4, 4, 4, 5, 5, 6, 9, 9, 9, 9, 9],
+      gap: [1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 15],
+      heat: [0.34, 0.37, 0.4, 0.43, 0.46, 0.5, 0.54, 0.62, 0.7, 0.79, 0.88],
+      red: [0, 0, 0, 0, 0, 1, 1, 2, 3, 4, 5],
+      top: [11, 11, 12, 12, 13, 13, 13, 14, 15, 15, 15]
+    },
+    big: {
+      pairs: [0, 2, 4, 6, 8, 9, 11, 14, 17, 20, 23],
+      reach: [4, 4, 4, 5, 5, 6, 9, 9, 9, 9, 9],
+      gap: [1, 2, 3, 4, 6, 7, 8, 11, 14, 17, 20],
+      heat: [0.37, 0.4, 0.44, 0.47, 0.51, 0.545, 0.58, 0.66, 0.74, 0.82, 0.9],
+      red: [0, 0, 0, 0, 0, 1, 2, 3, 5, 7, 9],
+      top: [11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 15]
+    }
+  };
+  function aimFor(mode, seats, tiles = 0, dots = 0) {
+    // what the search should hit, or null for the even board
+    if (!tiles && !dots) return null;
+    const w = WILD[mode],
+      Z = SCALE[seats],
+      left = { market: 1, spread: 1, openings: 1, numbers: 1, harbors: 1 }, // the more a slider asks for, the less the matching part of the score counts
+      gone = [],
+      scale = {},
+      fast = [];
+    if (tiles) {
+      left.spread = Math.max(0, 1 - tiles / 6);
+      gone.push('clump');
+    }
+    if (dots) {
+      left.market = left.numbers = Math.max(0, 1 - dots / 6);
+      gone.push('pcv', 'stack', 'red', 'same', 'over', 'fsd');
+    }
+    for (const grp in Z) {
+      scale[grp] = {};
+      for (const k in Z[grp]) {
+        const [lo, md, x] = Z[grp][k];
+        if (gone.includes(k) || !left[grp]) continue;
+        scale[grp][k] = [lo, md, x * left[grp]];
+        if (['market', 'spread', 'numbers'].includes(grp) && !['stack', 'pcv', 'inplay'].includes(k))
+          fast.push([k, lo, 1 / (md - lo), (k === 'scv' ? 0.5 : x) * left[grp] * WEIGHTS[grp]]);
+      }
+    }
+    const at = k => w[k][k === 'pairs' || k === 'reach' ? tiles : dots];
+    return {
+      tiles,
+      dots,
+      scale,
+      fast,
+      pairs: at('pairs'),
+      reach: at('reach'),
+      gap: at('gap'),
+      heat: at('heat'),
+      red: at('red'),
+      top: at('top')
+    };
+  }
+  function miss(g, o, aim) {
+    // how far a board is from what the sliders ask for, 0 = exactly that
+    let x = Math.max(0, o.far - aim.reach) + 0.5 * o.port;
+    x += aim.tiles ? Math.abs(o.clump - aim.pairs) : o.clump;
+    if (aim.dots) {
+      x += 0.7 * Math.abs(o.gap - aim.gap) + 12 * Math.max(0, Math.abs(o.fsd - aim.heat) - 0.03);
+      x += Math.max(0, o.red - aim.red) + Math.max(0, o.top - aim.top);
+      if (aim.dots < 4) x += o.same + o.low;
+    } else x += o.red + o.same + o.over + o.fine - 0.5 * o.port - 0.3 * o.few;
+    return x;
+  }
+
   const scr = {};
-  function fastCost(g, res, num, ban) {
+  function fastCost(g, res, num, ban, aim) {
     const o = measure(g, res, num, scr),
-      F = FAST[g.mode];
+      F = aim ? aim.fast : FAST[g.mode];
     let e =
       HARD *
-      (o.clump * 0.5 + o.red * 0.5 + o.same * 0.4 + o.over * 0.3 + Math.max(0, o.far - g.S.reach) * 0.3 + o.fine * 0.4);
+      (aim
+        ? 0.5 * miss(g, o, aim)
+        : o.clump * 0.5 +
+          o.red * 0.5 +
+          o.same * 0.4 +
+          o.over * 0.3 +
+          Math.max(0, o.far - g.S.reach) * 0.3 +
+          o.fine * 0.4);
     o.echo = echo(g, num);
     if (ban) for (let i = 0; i < ban.length; i += 2) if (res[ban[i]] === ban[i + 1]) e += HARD * 0.4;
     for (let i = 0; i < F.length; i++) {
@@ -1126,10 +1211,9 @@ function makeEngine() {
     for (const k in Z) if (!skip || !LATE.includes(k)) u += load(Z, raw, k);
     return Math.max(0, 100 - 50 * u);
   };
-  function evaluate(mode, b, seats = SPEC[mode].seats, floor = -1e9, raw, dock) {
+  function evaluate(mode, b, seats = SPEC[mode].seats, floor = -1e9, raw, dock, Z = SCALE[seats]) {
     // floor: give up (null) when even a perfect draft could not lift the total this high; raw, dock: measurements the caller already has
     const g = G[mode],
-      Z = SCALE[seats],
       part = {};
     raw = raw || measure(g, b.res, b.num, {});
     raw.stack = stacking(mode, b.res, b.num);
@@ -1151,20 +1235,26 @@ function makeEngine() {
     }
     return { total, part, raw };
   }
-  // rules a generated board may never break
-  function broken(mode, b, fixed) {
+  // rules a generated board may never break; with a slider up, missing what it asks for counts instead
+  function broken(mode, b, fixed, aim) {
     const g = G[mode],
       S = g.S,
       o = measure(g, b.res, b.num, {}),
       out = [];
-    if (o.clump) out.push('clump');
-    if (o.red) out.push('red');
-    if (o.same) out.push('same');
-    if (o.over) out.push('over');
-    if (o.far > S.reach) out.push('far');
-    if (o.fine > 1e-9) out.push('fine');
-    if (o.gap > 1) out.push('market');
-    if (stacking(mode, b.res, b.num)) out.push('stack');
+    if (aim) {
+      if (miss(g, o, aim) > 1e-9) out.push('aim');
+    } else {
+      if (o.clump) out.push('clump');
+      if (o.red) out.push('red');
+      if (o.same) out.push('same');
+      if (o.over) out.push('over');
+      if (o.far > S.reach) out.push('far');
+      if (o.fine > 1e-9) out.push('fine');
+    }
+    if (!aim?.dots) {
+      if (o.gap > 1) out.push('market');
+      if (stacking(mode, b.res, b.num)) out.push('stack');
+    }
     if (b.harb) {
       const c = harborCost(g, harborPower(g, b.res, b.num), b.harb);
       if (c.own) out.push('own');
@@ -1217,9 +1307,15 @@ function makeEngine() {
   function anneal(g, opt, R, steps) {
     const ban = opt.harbors === 'printed' ? bans(g) : null;
     const { S, N, mode } = g,
-      hand = dealMarket(mode, R),
+      aim = opt.aim,
+      free = aim && aim.dots, // uneven resources are wanted, so the even deal does not have to hold
       tiles = [];
-    hand.forEach((l, r) => l.forEach(n => tiles.push([r, n])));
+    if (free) {
+      const nums = shuffle(S.nums.slice(), R);
+      S.tiles.forEach((c, r) => {
+        if (r !== DESERT) for (let i = 0; i < c; i++) tiles.push([r, nums.pop()]);
+      });
+    } else dealMarket(mode, R).forEach((l, r) => l.forEach(n => tiles.push([r, n])));
     shuffle(tiles, R);
     const res = new Uint8Array(N),
       num = new Uint8Array(N).fill(99);
@@ -1232,7 +1328,7 @@ function makeEngine() {
         res[h] = tiles[i][0];
         num[h] = tiles[i++][1];
       }
-    let e = fastCost(g, res, num, ban),
+    let e = fastCost(g, res, num, ban, aim),
       be = e,
       tried = 1;
     const br = res.slice(),
@@ -1252,7 +1348,7 @@ function makeEngine() {
       if (onlyNum) {
         num[a] = nb;
         num[b] = na;
-        if (!valid(mode, res, num, ra) || !valid(mode, res, num, rb)) {
+        if (!free && (!valid(mode, res, num, ra) || !valid(mode, res, num, rb))) {
           num[a] = na;
           num[b] = nb;
           continue;
@@ -1264,7 +1360,7 @@ function makeEngine() {
         num[a] = nb;
         num[b] = na;
       }
-      const e2 = fastCost(g, res, num, ban);
+      const e2 = fastCost(g, res, num, ban, aim);
       tried++;
       if (e2 <= e || R() < Math.exp((e - e2) / T)) {
         e = e2;
@@ -1285,6 +1381,7 @@ function makeEngine() {
   function polish(g, b, opt, R, steps) {
     // small moves judged by the full score; broken rules cost far more than any gain
     const { N, mode } = g,
+      aim = opt.aim,
       fixed = opt.harbors === 'printed';
     const res = b.res.slice(),
       num = b.num.slice(),
@@ -1299,12 +1396,12 @@ function makeEngine() {
       // null = clearly worse, skip the slow part
       tried++;
       const o = measure(g, res, num, scr),
-        t = o.clump + o.red + o.same + o.over + Math.max(0, o.far - g.S.reach) + o.fine;
+        t = aim ? miss(g, o, aim) : o.clump + o.red + o.same + o.over + Math.max(0, o.far - g.S.reach) + o.fine;
       if (t > tiles + 1e-9) return null;
       const h = harborCost(g, harborPower(g, res, num), harb),
         n = t + (h.own ? 1 : 0) + (fixed ? 0 : h.side);
       if (n > bad + 1e-9) return null;
-      const e = evaluate(mode, B, opt.seats, floor + 15 * n, o, h);
+      const e = evaluate(mode, B, opt.seats, floor + 15 * n, o, h, aim?.scale);
       return e && { t, n, v: e.total - 15 * n };
     };
     tiles = bad = 99;
@@ -1352,7 +1449,7 @@ function makeEngine() {
           if (ra > 4 || rc > 4 || ra === rc || na === nc) continue;
           num[a] = nc;
           num[c] = na;
-          if (!valid(mode, res, num, ra) || !valid(mode, res, num, rc)) {
+          if (!aim?.dots && (!valid(mode, res, num, ra) || !valid(mode, res, num, rc))) {
             undo();
             continue;
           }
@@ -1405,14 +1502,16 @@ function makeEngine() {
       best = null,
       spare = null;
     opt.at = pickDesert(g, opt.desert, R);
-    for (let round = 0; round < 40; round++) {
+    const aim = (opt.aim = aimFor(mode, opt.seats, opt.tiles, opt.dots));
+    for (let round = 0; round < (aim ? 4 : 40); round++) {
       const pool = [];
       for (let i = 0; i < level.swarm && (i < 4 || !late()); i++) {
         // a swarm of separate searches, each from its own market deal
         const b = anneal(g, opt, R, level.steps[mode]);
         tested += b.tried;
         b.harb = fixed ? printed.slice() : placeHarbors(g, b.res, b.num, R);
-        b.total = evaluate(mode, b, opt.seats).total - 15 * broken(mode, b, fixed).length;
+        b.total =
+          evaluate(mode, b, opt.seats, -1e9, null, null, aim?.scale).total - 15 * broken(mode, b, fixed, aim).length;
         pool.push(b);
         yield tested;
       }
@@ -1422,7 +1521,7 @@ function makeEngine() {
         const p = polish(g, b, opt, R, level.polish[mode]);
         tested += p.tried;
         yield tested;
-        if (!p.bad && !broken(mode, p, fixed).length) {
+        if (!p.bad && !broken(mode, p, fixed, aim).length) {
           if (!best || p.total > best.total) best = p;
         } else if (!spare || p.bad < spare.bad) spare = p;
       }
@@ -1587,6 +1686,10 @@ function makeEngine() {
     polish,
     generate,
     hunt,
+    STOPS,
+    WILD,
+    aimFor,
+    miss,
     randomBoard,
     desertSpots,
     pickDesert,

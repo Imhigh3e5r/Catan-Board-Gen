@@ -22,9 +22,20 @@ The score goes from 0 to 100. A plain random shuffle gets about 49, and the luck
 
 Some things are never allowed: matching tiles touching, a 6 or 8 touching another, matching numbers touching, a 2 next to a 12, a spot above 11 dots, or a spot where all three tiles are weak.
 
+## The two sliders
+
+All the way left is the fairest board. Sliding right asks for more variety, and the search then aims for exactly that much:
+
+| Slider | Left | Mark (a normal random shuffle) | Right |
+|---|---|---|---|
+| Resource variability | No matching tiles touch | 6 matching pairs touch | 14 pairs, big clumps |
+| Dot variability | Every resource pays the same, within 1 dot, and strong numbers are spread out | Resources up to 7 dots apart, some hot corners | 15 dots apart, very hot and very cold corners |
+
+These numbers are for 3 and 4 players. The bigger map for 5 and 6 goes up to 23 pairs and 20 dots. Fair starts and useful harbors keep counting in full wherever the sliders are. The numbers live in `WILD` in `src/engine.js`.
+
 ## Does it play better?
 
-Bots played 1,110,000 full games to find out. "Dried up" means that one resource paid less than half of the average resource. "Seat luck" is how many more games out of 100 the best seat wins than the worst one.
+Bots played 1,110,000 full games to find out, with both sliders on the left. "Dried up" means that one resource paid less than half of the average resource. "Seat luck" is how many more games out of 100 the best seat wins than the worst one.
 
 | Players | Dried up: random | Dried up: only 6s and 8s apart | Dried up: this generator | Seat luck: random | Seat luck: only 6s and 8s apart | Seat luck: this generator |
 |---|---|---|---|---|---|---|

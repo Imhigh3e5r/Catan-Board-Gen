@@ -653,6 +653,75 @@ body:not(.ready) .info {
 .ck .low .tr i {
   background: var(--bad);
 }
+/* the two sliders: right under the map on phones, so the map stays in view while they move */
+.wild {
+  gap: 4px 36px !important;
+}
+.sl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.sl label {
+  font-weight: 700;
+}
+.sl output {
+  color: var(--dim);
+  font-size: 16px;
+}
+.wild p {
+  font-size: 15px;
+}
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 0 0 100%;
+  width: 100%;
+  height: 44px;
+  background: none;
+  cursor: pointer;
+  --at: 0;
+  /* 15px is half the thumb: the track colors and the mark at 6 of 10 line up with the thumb's middle */
+  --fill: calc(15px + (100% - 30px) * var(--at));
+  --mark: calc(15px + (100% - 30px) * 0.6);
+  --track:
+    linear-gradient(
+      90deg,
+      transparent calc(var(--mark) - 1.5px),
+      var(--ink) 0 calc(var(--mark) + 1.5px),
+      transparent 0
+    ),
+    linear-gradient(90deg, var(--good) var(--fill), var(--line) 0);
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--track);
+}
+input[type='range']::-moz-range-track {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--track);
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 30px;
+  height: 30px;
+  margin-top: -9px;
+  border-radius: 50%;
+  background: var(--sun);
+  border: 3px solid var(--ink);
+}
+input[type='range']::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--sun);
+  border: 3px solid var(--ink);
+}
 .opt .row {
   display: flex;
   flex-wrap: wrap;
@@ -864,6 +933,7 @@ h3 {
 }
 @media (max-width: 999px) {
   .info {
+    padding-top: 14px;
     padding-bottom: calc(124px + env(safe-area-inset-bottom) + var(--badge));
   }
 }
@@ -881,7 +951,10 @@ h3 {
   }
 }
 @media (max-width: 659px) {
-  .info > :first-child {
+  .wild {
+    order: -3;
+  }
+  .mkt {
     order: -2;
   }
   .setup {
@@ -911,5 +984,13 @@ h3 {
 @media (max-width: 999px) and (max-height: 520px) and (orientation: landscape) {
   :root:has(#nl-badge-frame) .bar {
     padding-bottom: 46px;
+  }
+}
+@media (min-width: 660px) and (max-width: 999px) {
+  .wild {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .wild p {
+    grid-column: 1/-1;
   }
 }
