@@ -383,7 +383,7 @@
     $('formula').innerHTML =
       `<ul class="fx">${CHECK.map(([k, t]) => `<li><b>${pc(k)}</b><p><strong>${t}.</strong> ${say[k]}</p></li>`).join('')}</ul>
       <div class="fx"><p>Numbers are dealt out evenly first. Then the search tries thousands of layouts and keeps the best one. Random boards score about ${Math.round(H.mid)}, and the luckiest of ${fmt(H.n)} got ${Math.round(H.max)}.</p>
-      <p><strong>The sliders.</strong> These are the rules with both sliders all the way left. Slide right and the search aims for that much variety instead. Fair starts and harbors still count in full, so a wild board is wild for everyone.</p>
+      <p><strong>The sliders.</strong> These are the rules with both sliders all the way left. Slide right and the search aims for that much variety instead, while fair starts and harbors still count in full. In 4-player bot games the best seat won 9 more games per 100 than the worst with both sliders on the mark, and 11 more all the way right. On random shuffles it was 15.</p>
       <p><strong>Does it play better?</strong> Bots played ${fmt(BOTS.games)} full games to find out, with both sliders left. Here are the ${board.seats}-player results. Shorter is fairer.</p>
       ${[
         ['Games where one resource paid under half the average', bot.dry, '%'],
