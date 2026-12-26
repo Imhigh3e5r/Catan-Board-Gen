@@ -33,6 +33,10 @@ All the way left is the fairest board. Sliding right asks for more variety, and 
 
 These numbers are for 3 and 4 players. The bigger map for 5 and 6 goes up to 23 pairs and 20 dots. Fair starts and useful harbors keep counting in full wherever the sliders are: in 4-player bot games the best seat won 9 more games per 100 than the worst with both sliders on the mark and 11 more all the way right, against 15 on random shuffles. The numbers live in `WILD` in `src/engine.js`.
 
+## Crazy mode
+
+The same formula upside down: the search keeps the worst board it can find. Matching tiles end up in big lumps, the 6s and 8s pile up in one corner and one resource gets the junk numbers. It still uses exactly the tiles, numbers and harbors from the box. In bot games one resource dried up in 93% of games, and with 4 players the first seat won 32% of them while the last won 21%.
+
 ## Does it play better?
 
 Bots played 1,110,000 full games to find out, with both sliders on the left. "Dried up" means that one resource paid less than half of the average resource. "Seat luck" is how many more games out of 100 the best seat wins than the worst one.

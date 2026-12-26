@@ -1125,8 +1125,33 @@ function makeEngine() {
       top: [11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 15]
     }
   };
-  function aimFor(mode, seats, tiles = 0, dots = 0) {
+  /* ---------- crazy mode ----------
+     The formula upside down. Everything it normally avoids now earns points, counted in steps of one normal random shuffle. */
+  const NORMAL = {
+    base: { clump: 6, gap: 7, fsd: 0.54, red: 1.5, same: 2, far: 6, over: 6, seatGap: 2.33, sd: 0.44 },
+    big: { clump: 11, gap: 8, fsd: 0.58, red: 2.5, same: 4, far: 6, over: 10, seatGap: 3, sd: 0.44 }
+  };
+  function ruin(g, o) {
+    const n = NORMAL[g.mode];
+    return (
+      1.6 * (o.clump / n.clump) + // every resource in one big lump
+      1.4 * (o.gap / n.gap) + // one resource pays all the time, another one never
+      1.6 * (o.fsd / n.fsd) + // one corner glows, the opposite one is dead
+      0.5 * (o.red / n.red) +
+      0.3 * (o.same / n.same) +
+      0.3 * (o.over / n.over) +
+      0.5 * (o.far / n.far) +
+      0.15 * o.pocket +
+      0.2 * o.low
+    );
+  }
+  // the parts that need the harbors and the practice drafts: a harbor that only helps the leader, and starts as unequal as possible
+  const ruinLate = (g, o) =>
+    0.8 * (o.sd / NORMAL[g.mode].sd) + 0.05 * o.own + 0.15 * o.side + 1.6 * (o.seatGap / NORMAL[g.mode].seatGap);
+
+  function aimFor(mode, seats, tiles = 0, dots = 0, crazy = false) {
     // what the search should hit, or null for the even board
+    if (crazy) return { crazy, dots: 1 };
     if (!tiles && !dots) return null;
     const w = WILD[mode],
       Z = SCALE[seats],
@@ -1182,6 +1207,7 @@ function makeEngine() {
   function fastCost(g, res, num, ban, aim) {
     const o = measure(g, res, num, scr),
       F = aim ? aim.fast : FAST[g.mode];
+    if (aim?.crazy) return -0.35 * ruin(g, o);
     let e =
       HARD *
       (aim
@@ -1309,6 +1335,7 @@ function makeEngine() {
     const { S, N, mode } = g,
       aim = opt.aim,
       free = aim && aim.dots, // uneven resources are wanted, so the even deal does not have to hold
+      roam = aim?.crazy && opt.desert === 'any', // crazy mode also looks for the worst place for the desert
       tiles = [];
     if (free) {
       const nums = shuffle(S.nums.slice(), R);
@@ -1354,7 +1381,7 @@ function makeEngine() {
           continue;
         }
       } else {
-        if (ra === DESERT || rb === DESERT) continue;
+        if ((ra === DESERT || rb === DESERT) && !roam) continue;
         res[a] = rb;
         res[b] = ra;
         num[a] = nb;
@@ -1395,6 +1422,14 @@ function makeEngine() {
     const judge = floor => {
       // null = clearly worse, skip the slow part
       tried++;
+      if (aim?.crazy) {
+        const o = measure(g, res, num, scr),
+          fast = ruin(g, o),
+          h = harborCost(g, harborPower(g, res, num), harb);
+        if (10 * (fast + 6) < floor) return null; // too tame, whatever the drafts say
+        const e = evaluate(mode, B, opt.seats, -1e9, o, h);
+        return { t: 0, n: 0, v: 10 * (fast + ruinLate(g, e.raw)) - 2 * e.total }; // and the normal score has to hit rock bottom
+      }
       const o = measure(g, res, num, scr),
         t = aim ? miss(g, o, aim) : o.clump + o.red + o.same + o.over + Math.max(0, o.far - g.S.reach) + o.fine;
       if (t > tiles + 1e-9) return null;
@@ -1502,7 +1537,7 @@ function makeEngine() {
       best = null,
       spare = null;
     opt.at = pickDesert(g, opt.desert, R);
-    const aim = (opt.aim = aimFor(mode, opt.seats, opt.tiles, opt.dots));
+    const aim = (opt.aim = aimFor(mode, opt.seats, opt.tiles, opt.dots, opt.crazy));
     for (let round = 0; round < (aim ? 4 : 40); round++) {
       const pool = [];
       for (let i = 0; i < level.swarm && (i < 4 || !late()); i++) {
@@ -1510,8 +1545,9 @@ function makeEngine() {
         const b = anneal(g, opt, R, level.steps[mode]);
         tested += b.tried;
         b.harb = fixed ? printed.slice() : placeHarbors(g, b.res, b.num, R);
-        b.total =
-          evaluate(mode, b, opt.seats, -1e9, null, null, aim?.scale).total - 15 * broken(mode, b, fixed, aim).length;
+        b.total = aim?.crazy
+          ? -b.cost
+          : evaluate(mode, b, opt.seats, -1e9, null, null, aim?.scale).total - 15 * broken(mode, b, fixed, aim).length;
         pool.push(b);
         yield tested;
       }
@@ -1521,11 +1557,11 @@ function makeEngine() {
         const p = polish(g, b, opt, R, level.polish[mode]);
         tested += p.tried;
         yield tested;
-        if (!p.bad && !broken(mode, p, fixed, aim).length) {
+        if (aim?.crazy || (!p.bad && !broken(mode, p, fixed, aim).length)) {
           if (!best || p.total > best.total) best = p;
         } else if (!spare || p.bad < spare.bad) spare = p;
       }
-      if (best && (best.total >= level.target || round >= level.rounds || late())) break;
+      if (best && (aim?.crazy || best.total >= level.target || round >= level.rounds || late())) break;
       if (!best && round % 3 === 2) opt.at = pickDesert(g, opt.desert, R);
     }
     best = best || spare;

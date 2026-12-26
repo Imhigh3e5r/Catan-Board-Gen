@@ -722,6 +722,42 @@ input[type='range']::-moz-range-thumb {
   background: var(--sun);
   border: 3px solid var(--ink);
 }
+.sl :disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.wild .row b {
+  display: block;
+}
+.wild .row {
+  margin-top: 6px;
+}
+/* a board from crazy mode turns the sea to lava */
+.doom {
+  --sea: #8f221c;
+  --deep: #4d100c;
+}
+.doom .nav {
+  background: #7d231d;
+}
+.doom #board.deal {
+  animation: quake 0.45s 0.3s;
+}
+@keyframes quake {
+  20% {
+    transform: translate(-7px, 3px) rotate(-0.8deg);
+  }
+  40% {
+    transform: translate(6px, -4px) rotate(0.7deg);
+  }
+  60% {
+    transform: translate(-4px, -2px) rotate(-0.4deg);
+  }
+  80% {
+    transform: translate(3px, 2px);
+  }
+}
+.wild .row,
 .opt .row {
   display: flex;
   flex-wrap: wrap;
@@ -993,4 +1029,14 @@ h3 {
   .wild p {
     grid-column: 1/-1;
   }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .doom {
+    --sea: #5e1511;
+    --deep: #3a0c09;
+  }
+}
+:root[data-theme='dark'] .doom {
+  --sea: #5e1511;
+  --deep: #3a0c09;
 }

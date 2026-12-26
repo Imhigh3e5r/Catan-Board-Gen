@@ -52,7 +52,7 @@ const E = require('../src/engine.js')(),
     const ready = () =>
       page.waitForFunction(
         () =>
-          document.getElementById('go').textContent === 'New board' &&
+          /^New (board|disaster)$/.test(document.getElementById('go').textContent) &&
           document.querySelectorAll('#board .hx').length > 0,
         null,
         { timeout: 20000 }
@@ -181,6 +181,51 @@ const E = require('../src/engine.js')(),
     ok(
       (await rows()).includes('No matching tiles touch') && (await page.textContent('#mh')) === 'Even market',
       'sliders back to the left give an even board, score ' + (await page.textContent('#total'))
+    );
+
+    // crazy mode
+    const calm = await code();
+    await page.click('#crazy');
+    await ready();
+    const doomed = () => page.evaluate(() => document.body.classList.contains('doom'));
+    ok(
+      (await doomed()) &&
+        +(await page.textContent('#total')) < 10 &&
+        (await page.textContent('#go')) === 'New disaster' &&
+        (await page.isDisabled('#tiles')) &&
+        (await page.locator('#checks .bad').count()) >= 3,
+      `crazy mode: score ${await page.textContent('#total')}, ${await page.textContent('#checks .bad:nth-child(2) small')}`
+    );
+    const disaster = await code(),
+      third = await browser.newPage();
+    await third.goto(site + disaster);
+    await third.waitForFunction(() => document.body.classList.contains('ready'));
+    ok(await third.evaluate(() => document.body.classList.contains('doom')), 'a link to a disaster opens as one');
+    await third.close();
+    await page.click('#go');
+    await ready();
+    ok((await doomed()) && (await code()) !== disaster, 'New disaster gives another one');
+    ok(
+      await page.evaluate(() => {
+        const s = document.getElementById('hist').getBoundingClientRect();
+        return [...document.querySelectorAll('#hist text')].every(t => {
+          const r = t.getBoundingClientRect();
+          return r.left >= s.left - 1 && r.right <= s.right + 1;
+        });
+      }),
+      'the label at zero is not cut off'
+    );
+    await page.click('#back');
+    await page.click('#back');
+    ok((await code()) === calm && !(await doomed()), 'going back to a normal board turns the sea blue again');
+    await page.click('#crazy');
+    await ready();
+    ok(
+      !(await doomed()) &&
+        (await page.textContent('#go')) === 'New board' &&
+        !(await page.isDisabled('#tiles')) &&
+        +(await page.textContent('#total')) > 85,
+      'crazy mode off: score ' + (await page.textContent('#total'))
     );
 
     const now = await code();

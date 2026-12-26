@@ -38,6 +38,7 @@
     harbors: 'shuffled',
     tiles: 0,
     dots: 0,
+    crazy: false,
     hist: [],
     at: -1,
     lit: -1,
@@ -50,6 +51,7 @@
     busy = false,
     again = false,
     drop = false,
+    doom = false,
     trouble = []; // again: an option changed during a search; drop: another board was opened during it
   const modeOf = seats => (seats < 5 ? 'base' : 'big'),
     fmt = n => n.toLocaleString('en-US'),
@@ -104,7 +106,7 @@
   }
   function search(tick) {
     const mode = modeOf(S.seats),
-      opt = { desert: S.desert, harbors: S.harbors, seats: S.seats, tiles: S.tiles, dots: S.dots },
+      opt = { desert: S.desert, harbors: S.harbors, seats: S.seats, tiles: S.tiles, dots: S.dots, crazy: S.crazy },
       id = ++job;
     let seed;
     try {
@@ -248,7 +250,7 @@
       tested = S.hist[S.at].t;
     $('total').textContent = Math.round(sc.total);
     $('mh').textContent = gap > 1 ? 'Market' : 'Even market';
-    $('of').textContent = tested ? `best of ${fmt(tested)} tested` : 'out of 100';
+    $('of').textContent = tested ? `${doom ? 'worst' : 'best'} of ${fmt(tested)} tested` : 'out of 100';
     $('market').innerHTML = hs
       .map(
         (l, r) =>
@@ -264,7 +266,8 @@
           (raw.clump > may.pairs[vt] && touching(raw.clump)) ||
           (raw.far > may.reach[vt] && `Some spots are ${raw.far} roads away from a resource`),
         numbers:
-          (raw.red > may.red[vd] && 'A 6 or 8 touches another 6 or 8') ||
+          (raw.red > may.red[vd] &&
+            (raw.red > 1 ? `6s and 8s touch in ${raw.red} places` : 'A 6 or 8 touches another 6 or 8')) ||
           (vd < 4 && raw.same && 'Two matching numbers touch') ||
           (raw.top > may.top[vd] && `One spot is worth ${raw.top} dots, too strong`) ||
           (vd < 4 && raw.low && 'A 2 and a 12 touch, that corner is dead'),
@@ -339,11 +342,16 @@
         dots: S.dots ? `Resources up to ${w.gap[S.dots]} dots apart` : 'Resources within 1 dot'
       };
     for (const k in say) {
-      $(k).value = S[k];
-      $(k).style.setProperty('--at', S[k] / E.STOPS);
-      $(k).setAttribute('aria-valuetext', say[k]);
-      $(k + 'v').textContent = say[k];
+      const at = S.crazy ? E.STOPS : S[k],
+        t = S.crazy ? 'Off the charts' : say[k];
+      $(k).value = at;
+      $(k).disabled = S.crazy;
+      $(k).style.setProperty('--at', at / E.STOPS);
+      $(k).setAttribute('aria-valuetext', t);
+      $(k + 'v').textContent = t;
     }
+    $('crazy').setAttribute('aria-pressed', S.crazy);
+    $('crazy').textContent = S.crazy ? 'Turn off' : 'Turn on';
   }
   function hist() {
     const el = $('hist'),
@@ -351,7 +359,7 @@
       h = 92,
       H = E.HIST[board.seats],
       top = Math.max(...H.bins),
-      x = v => 2 + (v / 100) * (w - 4),
+      x = v => 9 + (v / 100) * (w - 18),
       base = h - 22,
       at = Math.max(0, Math.min(100, score.total)),
       left = at < 40;
@@ -362,7 +370,7 @@
       `Random boards score around ${Math.round(H.mid)} out of 100. This board scores ${Math.round(at)}.`
     );
     el.innerHTML = `<path d="M${x(0)} ${base}${pts}L${x(100)} ${base}Z" fill="var(--hump)"/><path d="M${x(0)} ${base}H${x(100)}" stroke="var(--ink)" stroke-width="2"/><path d="M${r1(x(at))} ${base}V26" stroke="var(--ink)" stroke-width="4"/><circle cx="${r1(x(at))}" cy="26" r="7" fill="var(--sun)" stroke="var(--ink)" stroke-width="3"/>
-      <text x="${r1(x(at))}" y="13" text-anchor="${left ? 'start' : 'end'}" dx="${left ? -8 : 8}" font-size="15" font-weight="700" fill="var(--ink)">This board: ${Math.round(at)}</text><text x="${r1(x(H.mid))}" y="${h - 4}" text-anchor="middle" font-size="15" fill="var(--dim)">Random boards: about ${Math.round(H.mid)}</text>`;
+      <text x="${r1(x(at))}" y="13" text-anchor="${left ? 'start' : 'end'}" dx="${left ? (at < 3 ? -9 : -8) : 8}" font-size="15" font-weight="700" fill="var(--ink)">This board: ${Math.round(at)}</text><text x="${r1(x(H.mid))}" y="${h - 4}" text-anchor="middle" font-size="15" fill="var(--dim)">Random boards: about ${Math.round(H.mid)}</text>`;
   }
   function formula() {
     const big = board.mode === 'big',
@@ -384,6 +392,7 @@
       `<ul class="fx">${CHECK.map(([k, t]) => `<li><b>${pc(k)}</b><p><strong>${t}.</strong> ${say[k]}</p></li>`).join('')}</ul>
       <div class="fx"><p>Numbers are dealt out evenly first. Then the search tries thousands of layouts and keeps the best one. Random boards score about ${Math.round(H.mid)}, and the luckiest of ${fmt(H.n)} got ${Math.round(H.max)}.</p>
       <p><strong>The sliders.</strong> These are the rules with both sliders all the way left. Slide right and the search aims for that much variety instead, while fair starts and harbors still count in full. In 4-player bot games the best seat won 9 more games per 100 than the worst with both sliders on the mark, and 11 more all the way right. On random shuffles it was 15.</p>
+      <p><strong>Crazy mode.</strong> The same formula upside down. The search keeps the worst board it can find, using exactly the tiles in the box. Bots hated it: one resource dried up in 93% of games.</p>
       <p><strong>Does it play better?</strong> Bots played ${fmt(BOTS.games)} full games to find out, with both sliders left. Here are the ${board.seats}-player results. Shorter is fairer.</p>
       ${[
         ['Games where one resource paid under half the average', bot.dry, '%'],
@@ -440,10 +449,11 @@
     tip.hidden = !S.swap;
     tip.className = trouble.length && S.pick < 0 ? 'bad' : '';
     tip.textContent = S.pick >= 0 ? 'Now tap the tile to swap it with' : trouble[0] || 'Tap two tiles to swap them';
-    if (!busy) $('go').textContent = S.swap ? 'Done' : 'New board';
+    if (!busy) $('go').textContent = goText();
     $('swap').setAttribute('aria-pressed', S.swap);
     $('swap').textContent = S.swap ? 'Done swapping' : 'Swap tiles';
   }
+  const goText = () => (S.swap ? 'Done' : S.crazy ? 'New disaster' : 'New board');
   function show(deal) {
     const now = S.hist[S.at],
       b = now && E.decode(now.c);
@@ -451,7 +461,13 @@
     S.seats = b.seats;
     board = b;
     score = E.evaluate(b.mode, b, b.seats);
-    b.v = now.v = now.v || guess(b, score.raw);
+    doom = score.total < 10; // only crazy mode gets this low
+    b.v = now.v = now.v || (doom ? [0, 0] : guess(b, score.raw));
+    document.body.classList.toggle('doom', doom);
+    document.querySelectorAll('meta[name="theme-color"]').forEach(m => {
+      m.dataset.calm = m.dataset.calm || m.content;
+      m.content = doom ? '#7c1d18' : m.dataset.calm;
+    });
     const el = $('board');
     el.setAttribute('viewBox', BOX[b.mode].join(' '));
     el.classList.remove('deal');
@@ -483,6 +499,7 @@
     harbors: S.harbors,
     tiles: S.tiles,
     dots: S.dots,
+    crazy: S.crazy,
     hist: S.hist,
     at: S.at
   });
@@ -517,7 +534,7 @@
     go.textContent = 'Testing boards';
     do {
       again = drop = false;
-      v = [S.tiles, S.dots];
+      v = S.crazy ? [0, 0] : [S.tiles, S.dots];
       try {
         r = await search(n => {
           go.textContent = `${fmt(n)} tested`;
@@ -531,7 +548,7 @@
     busy = false;
     go.setAttribute('aria-busy', 'false');
     go.removeAttribute('aria-label');
-    go.textContent = 'New board';
+    go.textContent = goText();
     if (drop) {
       light();
       return;
@@ -611,6 +628,14 @@
       } else fresh(true);
     };
   }
+  $('crazy').onclick = () => {
+    S.crazy = !S.crazy;
+    marks();
+    if (busy) {
+      again = true;
+      drop = false;
+    } else fresh();
+  };
   $('market').onclick = e => {
     const x = e.target.closest('button');
     if (!x) return;
@@ -772,7 +797,7 @@
     return {
       W,
       H,
-      svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${x - pad} ${y - pad} ${W} ${H}"><rect x="${x - pad}" y="${y - pad}" width="${W}" height="${H}" fill="#1d7687"/>${draw(board, false)}<text x="${x + w / 2}" y="${y + h + pad + 34}" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="700" fill="#fff">Balance ${Math.round(score.total)}   Code ${S.hist[S.at].c}</text></svg>`
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${x - pad} ${y - pad} ${W} ${H}"><rect x="${x - pad}" y="${y - pad}" width="${W}" height="${H}" fill="${doom ? '#8f221c' : '#1d7687'}"/>${draw(board, false)}<text x="${x + w / 2}" y="${y + h + pad + 34}" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="700" fill="#fff">Balance ${Math.round(score.total)}   Code ${S.hist[S.at].c}</text></svg>`
     };
   }
   async function pictureBlob() {
@@ -827,6 +852,7 @@
       const stop = x => (Number.isInteger(x) && x >= 0 && x <= E.STOPS ? x : 0);
       S.tiles = stop(s.tiles);
       S.dots = stop(s.dots);
+      S.crazy = s.crazy === true;
       for (const x of Array.isArray(s.hist) ? s.hist.slice(-40) : []) {
         const b = typeof x?.c === 'string' && E.decode(x.c);
         if (b)

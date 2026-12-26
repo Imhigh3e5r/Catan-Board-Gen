@@ -152,6 +152,26 @@ for (const seats of [3, 4, 5, 6])
       }
     }
 
+// crazy mode: as bad as it gets, but still built from exactly the tiles, numbers and harbors in the box
+let crazy = 0,
+  tame = 0;
+for (const seats of [3, 4, 5, 6])
+  for (const harbors of ['shuffled', 'printed'])
+    for (let i = 0; i < 2; i++) {
+      const made = E.generate(seats < 5 ? 'base' : 'big', { seats, harbors, crazy: true }, 6000 + i),
+        got = variety(made.board),
+        bad = problems(made.board, true).filter(p => /wrong|desert and/.test(p)),
+        lumps = seats < 5 ? 14 : 28;
+      if (made.total >= 10) bad.push(`it scores ${made.total.toFixed(0)}`);
+      if (got.pairs < lumps || got.gap < 10)
+        bad.push(`only ${got.pairs} pairs touch and dots are only ${got.gap} apart`);
+      crazy++;
+      if (bad.length) {
+        tame++;
+        console.log(`TOO TAME ${seats} players, ${harbors} harbors: ${[...new Set(bad)].join('; ')}`);
+      }
+    }
+
 // the checks themselves have to work: a plain random shuffle must fail nearly always
 const dice = E.rng(1);
 let caught = 0;
@@ -161,4 +181,5 @@ console.log(
   `${boards} boards, ${broken} broken, lowest score ${lowest.toFixed(1)}, ${((Date.now() - started) / 1000).toFixed(0)} s. Random shuffles caught: ${caught} of 200.`
 );
 console.log(`${wild} boards with the sliders up, ${missed} missed what was asked for.`);
-if (broken || missed || caught < 199 || lowest < 80) process.exit(1);
+console.log(`${crazy} crazy boards, ${tame} not crazy enough.`);
+if (broken || missed || tame || caught < 199 || lowest < 80) process.exit(1);

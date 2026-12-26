@@ -1,5 +1,5 @@
 // node export_boards.js out.txt seats n [harbors] [desert] [seed0] [tiles] [dots]   -> one board per line in the shared text format
-// tiles and dots are the two sliders, 0 to 10
+// tiles and dots are the two sliders, 0 to 10. Write crazy instead of tiles for crazy mode
 const E = require('../src/engine.js')(),
   fs = require('fs');
 const [, , out, seats, n, harbors = 'shuffled', desert = 'any', seed0 = '1', tiles = '0', dots = '0'] = process.argv;
@@ -7,7 +7,11 @@ const mode = +seats < 5 ? 'base' : 'big',
   g = E.G[mode],
   L = [];
 for (let i = 0; i < +n; i++) {
-  const r = E.generate(mode, { seats: +seats, harbors, desert, tiles: +tiles, dots: +dots }, +seed0 * 100000 + i),
+  const r = E.generate(
+      mode,
+      { seats: +seats, harbors, desert, tiles: +tiles || 0, dots: +dots, crazy: tiles === 'crazy' },
+      +seed0 * 100000 + i
+    ),
     b = r.board;
   L.push(
     [
