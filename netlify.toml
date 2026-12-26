@@ -1,0 +1,10 @@
+# Netlify runs this on every push: check the rules, build the page, publish the dist folder
+[build]
+  command = "npm test && npm run build"
+  publish = "dist"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

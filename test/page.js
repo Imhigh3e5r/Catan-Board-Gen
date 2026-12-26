@@ -1,0 +1,202 @@
+// npm run test:page: opens the built site in a real browser on five screen sizes and presses everything. Needs Playwright.
+const http = require('http'),
+  fs = require('fs'),
+  path = require('path');
+const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
+const E = require('../src/engine.js')(),
+  DIST = path.join(__dirname, '../dist');
+
+(async () => {
+  const types = {
+    html: 'text/html',
+    svg: 'image/svg+xml',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    webmanifest: 'application/manifest+json'
+  };
+  const server = http.createServer((req, res) => {
+    const file = path.join(DIST, req.url === '/' ? 'index.html' : path.basename(req.url));
+    if (!fs.existsSync(file)) return res.writeHead(404).end();
+    res.writeHead(200, { 'content-type': types[file.split('.').pop()] || 'text/plain' }).end(fs.readFileSync(file));
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  const site = `http://127.0.0.1:${server.address().port}/`;
+  const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--no-sandbox'] });
+  let fails = 0;
+  const ok = (good, what) => {
+    console.log((good ? '  ok    ' : '  FAIL  ') + what);
+    if (!good) fails++;
+  };
+
+  for (const [width, height] of [
+    [390, 700],
+    [320, 568],
+    [844, 390],
+    [720, 900],
+    [1366, 768]
+  ]) {
+    console.log(`${width}x${height}`);
+    const phone = width < 900;
+    const context = await browser.newContext({
+      viewport: { width, height },
+      hasTouch: phone,
+      isMobile: phone,
+      reducedMotion: 'reduce',
+      acceptDownloads: true,
+      permissions: ['clipboard-read', 'clipboard-write']
+    });
+    const page = await context.newPage(),
+      errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => m.type() === 'error' && errors.push(m.text()));
+    const ready = () =>
+      page.waitForFunction(
+        () =>
+          document.getElementById('go').textContent === 'New board' &&
+          document.querySelectorAll('#board .hx').length > 0,
+        null,
+        { timeout: 20000 }
+      );
+    const code = () => page.evaluate(() => location.hash),
+      tiles = () => page.locator('#board .hx').count();
+    await page.goto(site);
+    await ready();
+
+    const first = await code();
+    ok(/^#b-4[0-9A-Z]{5}-[0-9A-Z]{6}-[0-9A-Z]{6}-[0-9A-Z]{4}$/.test(first), 'first board ' + first);
+    ok(+(await page.textContent('#total')) >= 88, 'score ' + (await page.textContent('#total')));
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+    const view = await page.evaluate(() => {
+      const b = document.getElementById('board').getBoundingClientRect(),
+        bar = document.querySelector('.bar');
+      return {
+        top: b.top,
+        bottom: b.bottom,
+        end: getComputedStyle(bar).position === 'fixed' ? bar.getBoundingClientRect().top : innerHeight
+      };
+    });
+    ok(view.top >= 0 && view.bottom <= view.end + 2, 'whole map in view');
+    const small = await page.evaluate(() =>
+      [...document.querySelectorAll('button,input,summary')]
+        .filter(
+          x => x.offsetParent && Math.min(x.getBoundingClientRect().height, x.getBoundingClientRect().width) < 43.5
+        )
+        .map(x => x.id || x.textContent)
+        .join()
+    );
+    ok(!small, 'buttons are at least 44 px ' + small);
+
+    await page.click('#go');
+    await ready();
+    const second = await code();
+    ok(second !== first, 'New board gives another board');
+    await page.click('#back');
+    ok((await code()) === first, 'back');
+    await page.click('#fwd');
+    ok((await code()) === second, 'forward');
+    await page.click('#seats [data-v="6"]');
+    await ready();
+    ok(
+      (await tiles()) === 30 && (await page.textContent('#rows')).includes('5-6 player extension'),
+      '6 players: 30 tiles, and it says which box they come from'
+    );
+    await page.click('#back');
+    ok((await tiles()) === 19 && !(await page.textContent('#rows')).includes('extension'), 'back to 4 players');
+    for (const v of ['center', 'coast', 'any']) {
+      await page.click(`#desert [data-v="${v}"]`);
+      await ready();
+      const d = await page.evaluate(() =>
+        [...document.querySelectorAll('#board .hx')].findIndex(x => x.dataset.r === '5')
+      );
+      ok(v === 'center' ? d === 9 : v === 'coast' ? ![4, 5, 8, 9, 10, 13, 14].includes(d) : true, 'desert ' + v);
+    }
+    await page.click('#harbors [data-v="printed"]');
+    await ready();
+    ok(!(await page.locator('#checks .bad').count()), 'printed harbors, no false warning');
+    await page.click('#harbors [data-v="shuffled"]');
+    await ready();
+
+    await page.click('#swap');
+    const other = await page.evaluate(() => {
+      const l = [...document.querySelectorAll('#board .hx')];
+      return l.findIndex((x, i) => i > 2 && x.dataset.r !== l[0].dataset.r);
+    });
+    const before = await code();
+    await page.locator('#board .hx').nth(0).click();
+    await page.locator('#board .hx').nth(other).click();
+    ok((await code()) !== before, 'swapping two tiles changes the board, score ' + (await page.textContent('#total')));
+    await page.keyboard.press('Escape');
+    await page.click('#back');
+    ok((await code()) === before, 'back undoes the swap');
+    await page.click('#market button:nth-child(3)');
+    ok((await page.locator('#board.lit .hx.on').count()) === 4, 'sheep lights up 4 tiles');
+    await page.click('#market button:nth-child(3)');
+    await page.click('#pins');
+    ok((await page.locator('#pinlayer > g').count()) === 8, '8 first spots shown');
+    await page.click('#pins');
+
+    const now = await code();
+    await page.click('#copy');
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    ok(link === site + now && (await page.textContent('#msg')).startsWith('Link copied'), 'copied link ' + link);
+    const friend = await browser.newPage();
+    await friend.goto(link);
+    await friend.waitForFunction(() => document.body.classList.contains('ready'));
+    ok((await friend.evaluate(() => location.hash)) === now, 'the link opens the same board for someone else');
+    await friend.close();
+    await page.click('#go');
+    await ready();
+    await page.fill('#code', link);
+    await page.click('#load');
+    ok((await code()) === now, 'a pasted link loads');
+    await page.fill('#code', first.slice(3).toLowerCase());
+    await page.click('#load');
+    ok((await code()) === first, 'a typed code loads');
+    await page.fill('#code', 'HELLO');
+    await page.click('#load');
+    ok((await page.textContent('#msg')).includes('typo'), 'a wrong code is refused');
+
+    await page.evaluate(() => (navigator.canShare = undefined));
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    const png = fs.readFileSync(await file.path());
+    ok(
+      /^catan-board-.*\.png$/.test(file.suggestedFilename()) && png.length > 2e5 && png.readUInt32BE(16) === 2000,
+      `picture ${file.suggestedFilename()}, ${Math.round(png.length / 1024)} KB`
+    );
+
+    await page.reload();
+    await ready();
+    ok((await code()) === first, 'reload keeps the board');
+    await page.goto('about:blank');
+    await page.goto(site);
+    await ready();
+    ok((await code()) === first, 'coming back later shows the last board');
+    await page.evaluate(() => document.querySelector('summary').scrollIntoView({ block: 'center' }));
+    await page.click('summary');
+    ok((await page.textContent('#formula')).includes('30%'), 'the formula opens');
+
+    // Netlify can add a badge to the bottom right corner of free sites
+    const clear = await page.evaluate(() => {
+      const f = document.createElement('iframe');
+      f.id = 'nl-badge-frame';
+      f.style.cssText = 'position:fixed;right:8px;bottom:8px;width:170px;height:36px;border:0;z-index:99999';
+      document.body.append(f);
+      const b = f.getBoundingClientRect();
+      return [...document.querySelectorAll('.bar button')].every(x => {
+        const r = x.getBoundingClientRect();
+        return r.right <= b.left || r.bottom <= b.top;
+      });
+    });
+    ok(clear, 'the main buttons stay clear of a Netlify badge');
+    ok(!errors.length, 'no script errors ' + errors.join(' | '));
+    await context.close();
+  }
+
+  const heads = await (await fetch(site)).text();
+  for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'share.jpg', 'site.webmanifest'])
+    ok(heads.includes('/' + f) && (await fetch(site + f)).ok, f + ' is there');
+  await browser.close();
+  server.close();
+  console.log(fails ? `${fails} FAILED` : 'all passed');
+  process.exit(fails ? 1 : 0);
+})();

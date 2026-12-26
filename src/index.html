@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Catan board generator</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Free board generator for Catan, 3 to 6 players. A formula evens out the resources, the numbers and the starting spots instead of just shuffling them."
+    />
+    <meta name="theme-color" content="#1d7687" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e4350" media="(prefers-color-scheme: dark)" />
+    <link rel="canonical" href="%SITE%/" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Catan boards" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="%SITE%/" />
+    <meta property="og:title" content="Catan board generator" />
+    <meta
+      property="og:description"
+      content="Every resource pays about the same, matching tiles never touch, and first and last pick start about equal. For 3 to 6 players."
+    />
+    <meta property="og:image" content="%SITE%/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="An illustrated Catan map with resource tiles, number tokens and harbors" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      /*FONTS*/
+      /*STYLE*/
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="sea" aria-label="Board">
+        <div class="top">
+          <h1>Catan board generator</h1>
+          <p class="sr" id="live" role="status"></p>
+          <div class="who">
+            <span id="lp">Players</span>
+            <div class="seg" id="seats" role="group" aria-labelledby="lp">
+              <button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button
+              ><button data-v="6">6</button>
+            </div>
+          </div>
+        </div>
+        <svg
+          id="board"
+          role="group"
+          aria-label="Board map"
+          viewBox="-497 -478 1033 956"
+          preserveAspectRatio="xMidYMid meet"
+        ></svg>
+        <div class="bar">
+          <p id="tip" role="status" hidden></p>
+          <div class="score">
+            <b id="total">–</b><span>balance<em> score</em><i id="of"></i></span>
+          </div>
+          <button class="nav" id="back" aria-label="Previous board" disabled>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </button>
+          <button class="go" id="go">New board</button>
+          <button class="nav" id="fwd" aria-label="Next board" disabled>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+      </section>
+      <div class="info">
+        <section>
+          <h2>Even market</h2>
+          <p>Longer bar, pays more often. Tap one to find it on the map.</p>
+          <div class="mk" id="market"></div>
+        </section>
+        <section>
+          <h2>Balance check</h2>
+          <svg class="hist" id="hist" role="img"></svg>
+          <ul class="ck" id="checks"></ul>
+        </section>
+        <section class="opt wide">
+          <h2>Options</h2>
+          <div class="row">
+            <span id="ld">Desert</span>
+            <div class="seg" id="desert" role="group" aria-labelledby="ld">
+              <button data-v="any">Anywhere</button><button data-v="center">Middle</button
+              ><button data-v="coast">Coast</button>
+            </div>
+          </div>
+          <div class="row">
+            <span id="lh">Harbors</span>
+            <div class="seg" id="harbors" role="group" aria-labelledby="lh">
+              <button data-v="shuffled">Shuffled</button><button data-v="printed">As printed on frame</button>
+            </div>
+          </div>
+          <div class="row">
+            <span>Good first spots</span><button class="btn" id="pins" aria-pressed="false">Show spots</button>
+          </div>
+          <ul class="st" id="starts" hidden></ul>
+          <div class="row">
+            <span>Change it by hand</span><button class="btn" id="swap" aria-pressed="false">Swap tiles</button>
+          </div>
+        </section>
+        <section class="setup">
+          <h2>Set it up row by row</h2>
+          <ol class="rows" id="rows"></ol>
+        </section>
+        <section>
+          <h2>Share this board</h2>
+          <div class="btns">
+            <button class="btn" id="copy">Copy board code</button
+            ><button class="btn" id="save" hidden>Save picture</button>
+          </div>
+          <div class="load">
+            <input
+              id="code"
+              aria-label="Board code"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="Paste a board code"
+            /><button class="btn" id="load">Load</button>
+          </div>
+          <p id="msg" role="status"></p>
+        </section>
+        <section class="wide">
+          <details>
+            <summary>How the formula works</summary>
+            <div class="why" id="formula"></div>
+          </details>
+        </section>
+        <p class="fine wide">Fan-made and unofficial. Not affiliated with CATAN GmbH or Catan Studio.</p>
+      </div>
+    </main>
+    <script>
+      /*DIGITS*/
+      /*ENGINE*/
+      /*ART*/
+      /*APP*/
+    </script>
+  </body>
+</html>

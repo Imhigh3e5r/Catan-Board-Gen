@@ -1,0 +1,12 @@
+{
+  "name": "catan-board-generator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fair, evenly weighted Catan boards for 3 to 6 players, made by a formula instead of a random shuffle",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node test/rules.js",
+    "test:page": "node build.js && node test/page.js"
+  },
+  "engines": { "node": ">=18" }
+}

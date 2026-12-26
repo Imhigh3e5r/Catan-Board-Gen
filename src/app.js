@@ -1,0 +1,781 @@
+{
+  const E = makeEngine(),
+    A = makeArt(DIG),
+    $ = id => document.getElementById(id);
+  const NAME = ['Wood', 'Brick', 'Sheep', 'Wheat', 'Ore', 'Desert'],
+    low = r => NAME[r].toLowerCase(),
+    KEY = 'catan-board-generator',
+    NB = '\u00a0';
+  const SEAT = [
+    ['#d62f2f', '#fff'],
+    ['#1c63c4', '#fff'],
+    ['#f08a1c', '#2b1a00'],
+    ['#ffffff', '#10333b'],
+    ['#2f8f4e', '#fff'],
+    ['#7a4a26', '#fff']
+  ];
+  const CHECK = [
+    ['market', 'Market'],
+    ['spread', 'Spread over the island'],
+    ['openings', 'Fair starts'],
+    ['numbers', 'No hot or dead corners'],
+    ['harbors', 'Harbors']
+  ];
+  // Bots played full games on plain random boards, on boards with only 6s and 8s kept apart, and on boards from this page, for every
+  // player count. dry: % of games in which one resource paid less than half of the average resource. seat: extra wins per 100 games for
+  // the best seat of a board over its worst, dice luck removed.
+  const BOTS = /*BOTS*/ {
+    games: 1110000,
+    3: { dry: [44, 42, 15], seat: [16, 14, 6] },
+    4: { dry: [34, 32, 8], seat: [15, 14, 7] },
+    5: { dry: [24, 22, 3], seat: [13, 12, 5] },
+    6: { dry: [18, 17, 2], seat: [12, 11, 5] }
+  }; /*END*/
+  const site = !window.claude; // true on the website, false when the same page runs as an artifact inside Claude
+  const S = {
+    seats: 4,
+    desert: 'any',
+    harbors: 'shuffled',
+    hist: [],
+    at: -1,
+    lit: -1,
+    pins: false,
+    swap: false,
+    pick: -1
+  }; // hist: { c: board code, t: boards tested }
+  let board = null,
+    score = null,
+    busy = false,
+    again = false,
+    drop = false,
+    trouble = []; // again: an option changed during a search; drop: another board was opened during it
+  const modeOf = seats => (seats < 5 ? 'base' : 'big'),
+    fmt = n => n.toLocaleString('en-US'),
+    calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const printed = b => E.G[b.mode].spots.every((s, i) => b.harb[i] === s.printed);
+
+  /* ---------- search, off the main thread when the browser allows it ---------- */
+  let worker = null,
+    job = 0,
+    dog = 0;
+  const wait = {};
+  const dead = () => {
+    clearTimeout(dog);
+    worker?.terminate();
+    worker = null;
+    for (const id in wait) {
+      const w = wait[id];
+      delete wait[id];
+      w.here();
+    }
+  }; // no answer: carry on without it
+  const feed = () => {
+    clearTimeout(dog);
+    dog = setTimeout(dead, 8000);
+  };
+  try {
+    worker = new Worker(
+      URL.createObjectURL(
+        new Blob(
+          [
+            `const E=(${makeEngine})();onmessage=m=>{const{id,mode,opt,seed}=m.data,r=E.generate(mode,opt,seed,E.LEVEL,n=>postMessage({id,n}));postMessage({id,code:E.encode(r.board,opt.seats),tested:r.tested})}`
+          ],
+          { type: 'text/javascript' }
+        )
+      )
+    );
+    worker.onmessage = m => {
+      clearTimeout(dog);
+      const w = wait[m.data.id];
+      if (!w) return;
+      if (m.data.code) {
+        delete wait[m.data.id];
+        w.done(m.data);
+      } else {
+        w.tick(m.data.n);
+        feed();
+      }
+    };
+    worker.onerror = dead;
+  } catch {
+    worker = null;
+  }
+  function search(tick) {
+    const mode = modeOf(S.seats),
+      opt = { desert: S.desert, harbors: S.harbors, seats: S.seats },
+      id = ++job;
+    let seed;
+    try {
+      seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    } catch {
+      seed = (Math.random() * 4294967296) >>> 0;
+    }
+    return new Promise((done, fail) => {
+      const here = () => {
+        // no worker: search on the page itself, one small step at a time so taps and scrolling keep working
+        const it = E.hunt(mode, opt, seed),
+          go = () => {
+            try {
+              const s = it.next();
+              if (!s.done) {
+                tick(s.value);
+                setTimeout(go);
+                return;
+              }
+              done({ code: E.encode(s.value.board, opt.seats), tested: s.value.tested });
+            } catch (e) {
+              fail(e);
+            }
+          };
+        setTimeout(go, 40);
+      };
+      if (worker) {
+        wait[id] = { done, tick, here };
+        worker.postMessage({ id, mode, opt, seed });
+        feed();
+      } else here();
+    });
+  }
+
+  /* ---------- drawing the map ---------- */
+  const U = 173.205,
+    pt = (g, v) => [((g.verts[v].X - g.mx) / 2) * U, (g.verts[v].Y - g.my) * 50],
+    r1 = x => Math.round(x * 10) / 10;
+  const DEFS = `<defs><clipPath id="hexclip"><path d="${A.HEX}"/></clipPath>${A.TILE.map((t, i) => `<g id="tile${i}" clip-path="url(#hexclip)">${t}</g>`).join('')}</defs>`;
+  const BOX = { base: [-497, -478, 1033, 956], big: [-592, -628, 1216, 1256] };
+  function harborSign(g, s, t, live) {
+    const [ax, ay] = pt(g, s.a),
+      [bx, by] = pt(g, s.b),
+      hx = g.px[s.hex] * U,
+      hy = g.py[s.hex] * U,
+      mx = (ax + bx) / 2,
+      my = (ay + by) / 2,
+      L = Math.hypot(mx - hx, my - hy),
+      nx = (mx - hx) / L,
+      ny = (my - hy) / L,
+      cx = mx + nx * 62,
+      cy = my + ny * 62;
+    const pier = (x, y) => {
+      const l = `M${r1(x)} ${r1(y)}L${r1(cx)} ${r1(cy)}`;
+      return `<path d="${l}" stroke="#5b3a1f" stroke-width="14" stroke-linecap="round"/><path d="${l}" stroke="#d3a467" stroke-width="9" stroke-dasharray="6 2.500"/>`;
+    };
+    const c = t === 5 ? '#4a3220' : A.INK[t],
+      icon = t < 5 && A.ICON[t](A.ON[t]);
+    return `<g>${pier(ax, ay)}${pier(bx, by)}<g transform="translate(${r1(cx)} ${r1(cy)})"><rect x="-33" y="-29" width="70" height="68" rx="13" fill="#08262d" opacity=".35"/><rect x="-35" y="-34" width="70" height="68" rx="13" fill="${c}" stroke="#fffaf0" stroke-width="4"/>${t === 5 ? A.text('3:1', 41, '#fffaf0') : `<g class="hfull"><g transform="translate(0 -10)">${icon}</g>${A.text('2:1', 25, A.ON[t], 0, 20)}</g>${live ? `<g class="hbig" transform="scale(1.45)">${icon}</g>` : ''}`}</g></g>`;
+  }
+  function pinShape(i) {
+    const [c, t] = SEAT[i];
+    return `<path d="M-19 17V-5L0-23L19-5V17Z" fill="#08262d" opacity=".4" transform="translate(2 4)"/><path d="M-19 17V-5L0-23L19-5V17Z" fill="${c}" stroke="#10262c" stroke-width="3.500" stroke-linejoin="round"/>${A.text(String(i + 1), 28, t, 0, 3)}`;
+  }
+  function draw(b, live) {
+    const g = E.G[b.mode],
+      coast = 'M' + g.coast.map(e => pt(g, e.to).map(r1).join(' ')).join('L') + 'Z',
+      ring = (w, c, o = 1) =>
+        `<path d="${coast}" fill="${c}" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" opacity="${o}"/>`;
+    const tiles = g.hexes
+      .map((_, h) => {
+        const x = g.px[h] * U,
+          y = g.py[h] * U,
+          r = b.res[h],
+          n = b.num[h],
+          d = Math.round(Math.hypot(x, y) * 0.55);
+        return `<g class="hx" data-h="${h}" data-r="${r}" transform="translate(${r1(x)} ${r1(y)})"><g class="tile" style="--d:${d}"><use href="#tile${r}"/>${n ? A.token(n, E.PIP[n]) : ''}${live ? `<g class="ring" fill="none"><path d="${A.HEX}" stroke="#fff" stroke-width="20"/><path class="in" d="${A.HEX}" stroke-width="11"/></g>` : ''}</g></g>`;
+      })
+      .join('');
+    return `${DEFS}<g>${ring(168, '#fff', 0.07)}${ring(112, '#fff', 0.1)}${ring(62, '#fff', 0.34)}</g>${ring(30, '#f4dfac')}${g.spots.map((s, i) => harborSign(g, s, b.harb[i], live)).join('')}${tiles}<g class="pins" id="pinlayer"></g>`;
+  }
+  function pinLayer() {
+    const el = $('pinlayer');
+    if (!el) return;
+    if (!S.pins) {
+      el.innerHTML = '';
+      return;
+    }
+    const g = E.G[board.mode];
+    el.innerHTML = E.showDraft(g, board.res, board.num, board.harb, board.seats)
+      .map((p, i) =>
+        [p.a, p.b]
+          .map(v => {
+            const [x, y] = pt(g, v);
+            return `<g transform="translate(${r1(x)} ${r1(y)}) scale(1.3)">${pinShape(i)}</g>`;
+          })
+          .join('')
+      )
+      .join('');
+  }
+
+  /* ---------- the panel ---------- */
+  function hands(b) {
+    const l = [[], [], [], [], []];
+    b.res.forEach((r, h) => {
+      if (r < 5) l[r].push(b.num[h]);
+    });
+    l.forEach(x => x.sort((p, q) => E.PIP[q] - E.PIP[p] || p - q));
+    return l;
+  }
+  function panel() {
+    const b = board,
+      sc = score,
+      g = E.G[b.mode],
+      raw = sc.raw,
+      own = printed(b),
+      hs = hands(b),
+      dots = hs.map(l => l.reduce((s, n) => s + E.PIP[n], 0)),
+      most = Math.max(...dots),
+      least = Math.min(...dots),
+      bad = E.broken(b.mode, b, own),
+      tested = S.hist[S.at].t;
+    $('total').textContent = Math.round(sc.total);
+    $('of').textContent = tested ? `best of ${fmt(tested)} tested` : 'out of 100';
+    $('market').innerHTML = hs
+      .map(
+        (l, r) =>
+          `<button data-r="${r}" aria-pressed="${S.lit === r}" style="--c:${A.INK[r]};--o:${A.ON[r]}"><svg class="ic" viewBox="-28 -28 56 56" aria-hidden="true">${A.ICON[r](A.ON[r])}</svg><span class="nm">${NAME[r]} <i>${dots[r]} dots</i></span><span class="bars" style="width:${(dots[r] / most) * 100}%">${l.map(n => `<span class="${E.PIP[n] === 5 ? 'r' : ''}" style="flex:${E.PIP[n]} 1 0"><i>${n}</i></span>`).join('')}</span></button>`
+      )
+      .join('');
+    const wrong = {
+        market:
+          (bad.includes('market') &&
+            `${NAME[dots.indexOf(most)]} pays ${most} dots, ${low(dots.indexOf(least))} only ${least}`) ||
+          (bad.includes('stack') && 'One resource has the same number twice, or too many 6s and 8s'),
+        spread:
+          (raw.clump && `${raw.clump} pair${raw.clump > 1 ? 's' : ''} of matching tiles touch`) ||
+          (raw.far > 4 && `Some spots are ${raw.far} roads away from a resource`),
+        numbers:
+          (raw.red && 'A 6 or 8 touches another 6 or 8') ||
+          (raw.same && 'Two matching numbers touch') ||
+          (raw.over && `One spot is worth ${raw.top} dots, too strong`) ||
+          (raw.low && 'A 2 and a 12 touch, that corner is dead'),
+        harbors:
+          (raw.own && 'A 2:1 harbor sits on its own resource') ||
+          (raw.side && !own && 'Two matching harbors sit side by side') ||
+          (raw.port && 'One harbor only touches weak tiles')
+      },
+      fine = {
+        market: `Richest and poorest resource are ${most === least ? 'equal' : '1 dot apart'} on the map, and players collect them ${raw.inplay < 0.08 ? 'evenly' : raw.inplay < 0.16 ? 'almost evenly' : 'a bit unevenly'}`,
+        spread: `No matching tiles touch. Every resource is within ${raw.far} roads of any spot`,
+        openings:
+          sc.part.openings >= 85
+            ? 'First and last pick start about equally strong'
+            : sc.part.openings >= 60
+              ? 'One seat starts a little stronger'
+              : 'One seat starts clearly stronger',
+        numbers: `No 6 or 8 touching, no matching numbers touching. Best spot is ${raw.top} dots${raw.pocket ? ', and one spot only touches weak tiles' : ''}`,
+        harbors: 'No 2:1 harbor touches its own resource'
+      };
+    trouble = ['spread', 'numbers', 'harbors', 'market'].map(k => wrong[k]).filter(Boolean);
+    $('checks').innerHTML = CHECK.map(
+      ([k, t]) =>
+        `<li class="${wrong[k] ? 'bad low' : sc.part[k] < 50 ? 'low' : ''}"><b>${t}</b><em>${Math.round(sc.part[k])}</em><span class="tr"><i style="width:${sc.part[k]}%"></i></span><small>${wrong[k] || fine[k]}</small></li>`
+    ).join('');
+    hist();
+    const st = E.showDraft(g, b.res, b.num, b.harb, b.seats),
+      top = Math.max(...st.map(p => p.worth));
+    $('starts').innerHTML =
+      '<li class="cap">1 picks first. Longer bar, stronger start. Gray means that resource is missing.</li>' +
+      st
+        .map(
+          (p, i) =>
+            `<li><svg width="34" height="34" viewBox="-24 -26 48 48" role="img" aria-label="Player ${i + 1}">${pinShape(i)}</svg><span class="kinds" role="img" aria-label="${p.byRes
+              .map((d, r) => (d ? NAME[r] : ''))
+              .filter(Boolean)
+              .join(
+                ', '
+              )}">${p.byRes.map((d, r) => `<i class="${d ? '' : 'no'}" style="--c:${A.INK[r]}"><svg viewBox="-26 -26 52 52">${d ? A.ICON[r](A.ON[r]) : ''}</svg></i>`).join('')}</span><span class="pw" role="img" aria-label="Strength ${Math.round((p.worth / top) * 100)} percent of the best" style="width:${(p.worth / top) * 100}%"></span></li>`
+        )
+        .join('');
+    const rows = {};
+    g.hexes.forEach((h, i) => (rows[h.r] = rows[h.r] || []).push(NAME[b.res[i]] + (b.num[i] ? NB + b.num[i] : '')));
+    const list = Object.keys(rows)
+      .map(Number)
+      .sort((x, y) => x - y)
+      .map(r => rows[r].join(', '));
+    const first = g.spots.findIndex(s => s.hex === 0),
+      round = g.spots.map((_, i) => b.harb[(first + i) % g.spots.length]);
+    $('rows').innerHTML =
+      (b.mode === 'big'
+        ? '<li class="tipline">Needs the 5-6 player extension. Use all 30 tiles, and only the 28 number tokens from the extension.</li>'
+        : '') +
+      list.map((l, i) => `<li><b>Row ${i + 1}</b><span>${l}</span></li>`).join('') +
+      `<li><b>Harbors</b><span>${round.map(t => (t === 5 ? '3:1' : low(t))).join(', ')}. That is clockwise from the top left.</span></li><li class="tipline">Join the frame by its numbers${b.mode === 'big' ? ', with joint 1-1 at the top right' : ''}. ${own ? 'Turn it until its harbors match the map.' : 'Turn it until its harbor spots match the map, then lay the loose harbor pieces on top. No loose pieces? Pick As printed on frame.'}</li>`;
+    $('board').setAttribute('aria-label', 'Board map. ' + list.map((l, i) => `Row ${i + 1}: ${l}.`).join(' '));
+    $('back').disabled = S.at <= 0;
+    $('fwd').disabled = S.at >= S.hist.length - 1;
+    $('starts').hidden = !S.pins;
+    marks();
+    $('pins').setAttribute('aria-pressed', S.pins);
+    $('pins').textContent = S.pins ? 'Hide spots' : 'Show spots';
+    formula();
+  }
+  function marks() {
+    for (const k of ['seats', 'desert', 'harbors'])
+      for (const x of $(k).children) x.setAttribute('aria-pressed', String(S[k]) === x.dataset.v);
+  }
+  function hist() {
+    const el = $('hist'),
+      w = el.clientWidth || 360,
+      h = 92,
+      H = E.HIST[board.seats],
+      top = Math.max(...H.bins),
+      x = v => 2 + (v / 100) * (w - 4),
+      base = h - 22,
+      at = Math.max(0, Math.min(100, score.total)),
+      left = at < 40;
+    const pts = H.bins.map((c, i) => `L${r1(x(i * 2 + 1))} ${r1(base - (c / top) * 52)}`).join('');
+    el.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    el.setAttribute(
+      'aria-label',
+      `Random boards score around ${Math.round(H.mid)} out of 100. This board scores ${Math.round(at)}.`
+    );
+    el.innerHTML = `<path d="M${x(0)} ${base}${pts}L${x(100)} ${base}Z" fill="var(--hump)"/><path d="M${x(0)} ${base}H${x(100)}" stroke="var(--ink)" stroke-width="2"/><path d="M${r1(x(at))} ${base}V26" stroke="var(--ink)" stroke-width="4"/><circle cx="${r1(x(at))}" cy="26" r="7" fill="var(--sun)" stroke="var(--ink)" stroke-width="3"/>
+      <text x="${r1(x(at))}" y="13" text-anchor="${left ? 'start' : 'end'}" dx="${left ? -8 : 8}" font-size="15" font-weight="700" fill="var(--ink)">This board: ${Math.round(at)}</text><text x="${r1(x(H.mid))}" y="${h - 4}" text-anchor="middle" font-size="15" fill="var(--dim)">Random boards: about ${Math.round(H.mid)}</text>`;
+  }
+  function formula() {
+    const big = board.mode === 'big',
+      H = E.HIST[board.seats],
+      bot = BOTS[board.seats],
+      pc = k => `${Math.round(E.WEIGHTS[k] * 100)}%`,
+      say = {
+        market: `All five resources get the same number of dots, within one. Brick and ore have fewer tiles, so they get stronger numbers. Then it checks what players really end up holding on their first spots and evens that out too.`,
+        spread:
+          'Matching tiles never touch. Every resource is spread around the island, at most 4 roads from any spot, with a mix of neighbors.',
+        openings:
+          '60 practice drafts with four kinds of players. The closer first and last pick come out, the higher the score.',
+        numbers:
+          'No 6 or 8 touching, no matching numbers touching, no 2 next to a 12, no spot above 11 dots, and no dead pocket where every tile around a spot is weak.',
+        harbors:
+          'No 2:1 harbor on its own resource, and the desert never kills a harbor. Shuffled 3:1 harbors never sit side by side.'
+      };
+    $('formula').innerHTML =
+      `<ul class="fx">${CHECK.map(([k, t]) => `<li><b>${pc(k)}</b><p><strong>${t}.</strong> ${say[k]}</p></li>`).join('')}</ul>
+      <div class="fx"><p>Numbers are dealt out evenly first. Then the search tries thousands of layouts and keeps the best one. Random boards score about ${Math.round(H.mid)}, and the luckiest of ${fmt(H.n)} got ${Math.round(H.max)}.</p>
+      <p><strong>Does it play better?</strong> Bots played ${fmt(BOTS.games)} full games to find out. Here are the ${board.seats}-player results. Shorter is fairer.</p>
+      ${[
+        ['Games where one resource paid under half the average', bot.dry, '%'],
+        ['Extra wins for the best seat over the worst, per 100 games', bot.seat, '']
+      ]
+        .map(
+          ([t, v, u]) =>
+            `<div><h3>${t}</h3><ul class="bt">${['Random shuffle', 'Only 6s and 8s kept apart', 'This generator'].map((n, i) => `<li><span>${n}</span><b>${v[i]}${u}</b><u style="width:${(v[i] / v[0]) * 100}%"></u></li>`).join('')}</ul></div>`
+        )
+        .join('')}</div>`;
+  }
+
+  /* ---------- showing, saving, history ---------- */
+  function light() {
+    const el = $('board'),
+      bang = new Set();
+    el.classList.toggle('lit', S.lit >= 0);
+    el.classList.toggle('swap', S.swap);
+    if (S.swap) {
+      const P = E.G[board.mode].pairs;
+      for (let i = 0; i < P.length; i += 2) {
+        const a = P[i],
+          c = P[i + 1],
+          x = board.num[a],
+          y = board.num[c];
+        if (board.res[a] === board.res[c] || (x && x === y) || (E.PIP[x] === 5 && E.PIP[y] === 5)) bang.add(a).add(c);
+      }
+    }
+    el.querySelectorAll('.hx').forEach(t => {
+      const h = +t.dataset.h,
+        r = +t.dataset.r;
+      t.classList.toggle('on', r === S.lit);
+      t.classList.toggle('pick', h === S.pick);
+      t.classList.toggle('oops', bang.has(h) && h !== S.pick);
+      if (S.swap) {
+        t.setAttribute('tabindex', '0');
+        t.setAttribute('role', 'button');
+        t.setAttribute('aria-pressed', h === S.pick);
+        t.setAttribute('aria-label', NAME[r] + (board.num[h] ? ' ' + board.num[h] : ''));
+      } else for (const k of ['tabindex', 'role', 'aria-pressed', 'aria-label']) t.removeAttribute(k);
+    });
+    $('market')
+      .querySelectorAll('button')
+      .forEach(x => x.setAttribute('aria-pressed', +x.dataset.r === S.lit));
+    const tip = $('tip');
+    tip.hidden = !S.swap;
+    tip.className = trouble.length && S.pick < 0 ? 'bad' : '';
+    tip.textContent = S.pick >= 0 ? 'Now tap the tile to swap it with' : trouble[0] || 'Tap two tiles to swap them';
+    if (!busy) $('go').textContent = S.swap ? 'Done' : 'New board';
+    $('swap').setAttribute('aria-pressed', S.swap);
+    $('swap').textContent = S.swap ? 'Done swapping' : 'Swap tiles';
+  }
+  function show(deal) {
+    const now = S.hist[S.at],
+      b = now && E.decode(now.c);
+    if (!b) return;
+    S.seats = b.seats;
+    board = b;
+    score = E.evaluate(b.mode, b, b.seats);
+    const el = $('board');
+    el.setAttribute('viewBox', BOX[b.mode].join(' '));
+    el.classList.remove('deal');
+    el.innerHTML = draw(b, true);
+    if (deal) {
+      void el.getBoundingClientRect();
+      el.classList.add('deal');
+    }
+    document.body.classList.add('ready');
+    panel();
+    pinLayer();
+    light();
+    save();
+    try {
+      if (location.protocol !== 'about:' && location.hash !== '#b-' + now.c) location.replace('#b-' + now.c);
+    } catch {}
+  }
+  function push(c, t = 0) {
+    S.hist = S.hist
+      .slice(0, S.at + 1)
+      .concat({ c, t })
+      .slice(-40);
+    S.at = S.hist.length - 1;
+    S.pick = -1;
+  }
+  const state = () => ({ seats: S.seats, desert: S.desert, harbors: S.harbors, hist: S.hist, at: S.at });
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state()));
+    } catch {}
+  }
+  const toMap = () => {
+    const r = $('board').getBoundingClientRect();
+    if (r.top < -40 || r.bottom > innerHeight)
+      $('board').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+  };
+  const nap = ms => new Promise(f => setTimeout(f, ms));
+  async function fresh() {
+    if (busy) {
+      if (drop) again = true;
+      return;
+    }
+    busy = true;
+    drop = false;
+    const go = $('go'),
+      t0 = performance.now();
+    let r;
+    $('tip').hidden = true;
+    S.lit = S.pick = -1;
+    S.swap = false;
+    if (board) light();
+    go.setAttribute('aria-busy', 'true');
+    go.setAttribute('aria-label', 'Searching');
+    go.textContent = 'Testing boards';
+    do {
+      again = drop = false;
+      try {
+        r = await search(n => {
+          go.textContent = `${fmt(n)} tested`;
+        });
+      } catch {
+        r = null;
+      }
+      const left = 420 - (performance.now() - t0);
+      if (left > 0) await nap(left);
+    } while (again);
+    busy = false;
+    go.setAttribute('aria-busy', 'false');
+    go.removeAttribute('aria-label');
+    go.textContent = 'New board';
+    if (drop) {
+      light();
+      return;
+    }
+    if (!r) {
+      note('The search stopped. Tap New board to try again.', true);
+      return;
+    }
+    push(r.code, r.tested);
+    show(true);
+    toMap();
+    $('live').textContent = `New board, balance ${Math.round(score.total)} out of 100`;
+  }
+  const instead = () => {
+    if (busy) {
+      drop = true;
+      again = false;
+    }
+  }; // the person opened another board, so the running search no longer counts
+  function step(d) {
+    const n = S.at + d;
+    if (n < 0 || n >= S.hist.length) return;
+    instead();
+    S.at = n;
+    S.pick = -1;
+    show(true);
+  }
+  function note(t, bad) {
+    const m = board ? $('msg') : $('tip');
+    if (!board) m.hidden = false;
+    clearTimeout(note.t);
+    m.className = bad ? 'err' : '';
+    m.textContent = t;
+    if (t && board) m.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+    if (!bad)
+      note.t = setTimeout(() => {
+        m.textContent = '';
+      }, 5000);
+  }
+
+  /* ---------- controls ---------- */
+  function swapMode(on) {
+    S.swap = on;
+    S.pick = S.lit = -1;
+    light();
+    if (on) toMap();
+  }
+  $('go').onclick = () => {
+    if (S.swap) swapMode(false);
+    else fresh();
+  };
+  $('back').onclick = () => step(-1);
+  $('fwd').onclick = () => step(1);
+  for (const k of ['seats', 'desert', 'harbors'])
+    $(k).onclick = e => {
+      const v = e.target.closest('button')?.dataset.v;
+      if (!v || String(S[k]) === v) return;
+      S[k] = k === 'seats' ? +v : v;
+      marks();
+      if (busy) {
+        again = true;
+        drop = false;
+      } else fresh();
+    };
+  $('market').onclick = e => {
+    const x = e.target.closest('button');
+    if (!x) return;
+    const r = +x.dataset.r;
+    S.lit = S.lit === r ? -1 : r;
+    light();
+    if (S.lit >= 0) toMap();
+  };
+  function tapTile(x) {
+    const h = +x.dataset.h;
+    if (!S.swap) {
+      const r = +x.dataset.r;
+      S.lit = r === 5 || S.lit === r ? -1 : r;
+      light();
+      return;
+    }
+    if (busy) return;
+    if (S.pick < 0 || S.pick === h) {
+      S.pick = S.pick === h ? -1 : h;
+      light();
+      return;
+    }
+    const b = { mode: board.mode, res: board.res.slice(), num: board.num.slice(), harb: board.harb },
+      a = S.pick;
+    [b.res[a], b.res[h]] = [b.res[h], b.res[a]];
+    [b.num[a], b.num[h]] = [b.num[h], b.num[a]];
+    push(E.encode(b, board.seats));
+    show(false);
+    $('board').querySelector(`[data-h="${h}"]`)?.focus({ preventScroll: true });
+  }
+  $('board').onclick = e => {
+    const x = e.target.closest('.hx');
+    if (x) tapTile(x);
+    else if (S.lit >= 0) {
+      S.lit = -1;
+      light();
+    }
+  };
+  $('board').onkeydown = e => {
+    const x = e.target.closest('.hx');
+    if (x && S.swap && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      tapTile(x);
+    }
+  };
+  $('pins').onclick = () => {
+    S.pins = !S.pins;
+    panel();
+    pinLayer();
+    light();
+    if (S.pins) toMap();
+  };
+  $('swap').onclick = () => swapMode(!S.swap);
+  $('copy').onclick = async () => {
+    const c = S.hist[S.at].c,
+      text = site ? location.href.split('#')[0] + '#b-' + c : c,
+      done = site ? 'Link copied. It opens this exact board' : 'Board code copied',
+      f = $('code');
+    try {
+      await navigator.clipboard.writeText(text);
+      note(done);
+      return;
+    } catch {}
+    f.value = text;
+    f.focus();
+    f.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {}
+    if (ok) {
+      f.value = '';
+      $('copy').focus();
+      note(done);
+    } else note(`Copy the ${site ? 'link' : 'code'} from the box`);
+  };
+  if (site) {
+    $('copy').textContent = 'Copy link';
+    $('code').placeholder = 'Paste a link or code';
+    $('code').setAttribute('aria-label', 'Board link or code');
+  }
+  function load() {
+    const v = $('code').value.trim().split(/#b-/i).pop(),
+      b = E.decode(v);
+    if (matchMedia('(hover:none)').matches) $('code').blur();
+    if (!b) {
+      note(
+        v ? 'That code has a typo or a missing letter' : site ? 'Paste a link or code first' : 'Paste a code first',
+        true
+      );
+      return;
+    }
+    instead();
+    push(E.encode(b, b.seats));
+    $('code').value = '';
+    note('Board loaded');
+    show(true);
+    toMap();
+  }
+  $('load').onclick = load;
+  $('code').onkeydown = e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      load();
+    }
+  };
+  $('code').oninput = () => note('');
+  addEventListener('keydown', e => {
+    if (e.target.closest?.('input') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (e.key === 'ArrowLeft') step(-1);
+    if (e.key === 'ArrowRight') step(1);
+    if (e.key === 'Escape' && S.swap) swapMode(false);
+  });
+  addEventListener('hashchange', () => {
+    const b = E.decode(location.hash),
+      c = b && E.encode(b, b.seats);
+    if (b && c !== S.hist[S.at]?.c) {
+      instead();
+      push(c);
+      show(true);
+    }
+  });
+  let wide = 0;
+  const sizeWatch = new ResizeObserver(l => {
+    const w = Math.round(l[0].contentRect.width);
+    if (score && w !== wide) {
+      wide = w;
+      hist();
+    }
+  });
+  sizeWatch.observe($('hist'));
+
+  /* ---------- save picture ---------- */
+  // phones get the share sheet, which can save to Photos; everything else gets a normal download
+  async function keep({ filename, data }) {
+    const file = new File([data], filename, { type: 'image/png' });
+    if (matchMedia('(hover:none)').matches && navigator.canShare?.({ files: [file] }))
+      try {
+        await navigator.share({ files: [file] });
+        return { shared: true };
+      } catch (e) {
+        if (e.name === 'AbortError') return null;
+      }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(data);
+    a.download = filename;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return {};
+  }
+  function picture() {
+    const [x, y, w, h] = BOX[board.mode],
+      pad = 26,
+      foot = 74,
+      W = w + pad * 2,
+      H = h + pad * 2 + foot;
+    return {
+      W,
+      H,
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${x - pad} ${y - pad} ${W} ${H}"><rect x="${x - pad}" y="${y - pad}" width="${W}" height="${H}" fill="#1d7687"/>${draw(board, false)}<text x="${x + w / 2}" y="${y + h + pad + 34}" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="700" fill="#fff">Balance ${Math.round(score.total)}   Code ${S.hist[S.at].c}</text></svg>`
+    };
+  }
+  async function pictureBlob() {
+    const p = picture(),
+      img = new Image(),
+      k = 2000 / p.W;
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(p.svg);
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = 2000;
+    c.height = Math.round(p.H * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return new Promise(f => c.toBlob(f, 'image/png'));
+  }
+  (async () => {
+    try {
+      const dl = site ? { save: keep } : await window.claude.use?.('downloads');
+      if (!dl) return;
+      const b = $('save');
+      let saving = false;
+      b.hidden = false;
+      b.onclick = async () => {
+        if (!board || saving) return;
+        saving = true;
+        b.textContent = 'Saving picture';
+        try {
+          const r = await dl.save({
+            filename: `catan-board-${S.hist[S.at].c.slice(0, 6)}.png`,
+            data: await pictureBlob()
+          });
+          note(r === null ? 'Picture not saved' : r?.shared ? '' : 'Picture saved');
+        } catch {
+          note('Picture not saved. A screenshot works too.');
+        }
+        saving = false;
+        b.textContent = 'Save picture';
+      };
+    } catch {}
+  })();
+
+  /* ---------- start: a linked board first, then the last one shown here, then a new one ---------- */
+  function start(old) {
+    let s = old;
+    if (!s?.hist?.length)
+      try {
+        s = JSON.parse(localStorage.getItem(KEY) || 'null');
+      } catch {}
+    if (s && typeof s === 'object') {
+      if ([3, 4, 5, 6].includes(s.seats)) S.seats = s.seats;
+      if (['any', 'center', 'coast'].includes(s.desert)) S.desert = s.desert;
+      if (['shuffled', 'printed'].includes(s.harbors)) S.harbors = s.harbors;
+      for (const x of Array.isArray(s.hist) ? s.hist.slice(-40) : []) {
+        const b = typeof x?.c === 'string' && E.decode(x.c);
+        if (b)
+          S.hist.push({
+            c: E.encode(b, modeOf(x.s) === b.mode && [3, 4, 5, 6].includes(x.s) ? x.s : b.seats),
+            t: Number.isFinite(x.t) ? x.t : 0
+          });
+      } // x.s: older saves kept the player count beside the code
+      S.at = Math.min(S.hist.length - 1, Number.isInteger(s.at) && s.at >= 0 ? s.at : S.hist.length - 1);
+    }
+    marks();
+    const linked = E.decode(location.hash),
+      c = linked && E.encode(linked, linked.seats);
+    if (c) {
+      if (c !== S.hist[S.at]?.c) push(c);
+      show(!old);
+    } else if (S.hist.length) show(!old);
+    else fresh();
+  }
+  const hot = window.claude?.hot;
+  hot?.snapshot?.(state);
+  if (hot?.ready) hot.ready(d => start(d));
+  else start(hot?.data);
+}

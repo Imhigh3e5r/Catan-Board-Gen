@@ -1,0 +1,66 @@
+# Catan board generator
+
+Fair Catan boards for 3 to 6 players, made by a formula instead of a random shuffle.
+
+![A generated board](src/static/share.jpg)
+
+## How it makes a board
+
+1. **Deal an even market.** The number tokens are dealt to the five resources first, so every resource gets the same number of dots, within one. Brick and ore have fewer tiles, so they get stronger numbers.
+2. **Search.** Eight separate searches each move tiles and numbers around, thousands of layouts in all, and keep what makes the board better.
+3. **Polish.** The best three are improved with the full score, and the winner is shown.
+
+The score goes from 0 to 100. A plain random shuffle gets about 49, and the luckiest of 200,000 random shuffles got 84. Boards from here usually get 90 to 98.
+
+| Part of the score | Weight | What it wants |
+|---|---|---|
+| Market | 30% | Every resource pays the same, on the map and on the spots players really take |
+| Spread | 30% | Every resource all over the island, at most 4 roads from any spot |
+| Fair starts | 20% | First and last pick start about equally strong, tested with 60 practice drafts |
+| Numbers | 10% | No spot that is too hot, no corner that is dead |
+| Harbors | 10% | No 2:1 harbor on its own resource, all of them about equally useful |
+
+Some things are never allowed: matching tiles touching, a 6 or 8 touching another, matching numbers touching, a 2 next to a 12, a spot above 11 dots, or a spot where all three tiles are weak.
+
+## Does it play better?
+
+Bots played 1,110,000 full games to find out. "Dried up" means that one resource paid less than half of the average resource. "Seat luck" is how many more games out of 100 the best seat wins than the worst one.
+
+| Players | Dried up: random | Dried up: only 6s and 8s apart | Dried up: this generator | Seat luck: random | Seat luck: only 6s and 8s apart | Seat luck: this generator |
+|---|---|---|---|---|---|---|
+| 3 | 44% | 42% | **15%** | 16 | 14 | **6** |
+| 4 | 34% | 32% | **8%** | 15 | 14 | **7** |
+| 5 | 24% | 22% | **3%** | 13 | 12 | **5** |
+| 6 | 18% | 17% | **2%** | 12 | 11 | **5** |
+
+## How it is built
+
+Plain HTML, CSS and JavaScript. No framework, no server, no accounts and no tracking. Everything runs on the visitor's own phone or computer.
+
+| File | What it does |
+|---|---|
+| `src/engine.js` | The brain: the map, the rules, the score and the search |
+| `src/art.js` | Draws the tiles, number tokens, icons and harbors |
+| `src/app.js` | Buttons, saving, sharing and everything on the page that moves |
+| `src/index.html`, `src/style.css` | The page and how it looks |
+| `src/static/` | Icons and the picture that shows up when the link is shared |
+| `build.js` | Packs it all into one file, `dist/index.html` |
+| `test/` | Checks that boards follow the rules and that the page works |
+| `lab/` | The bot league, an independent referee and the script that sets the score scale |
+
+## Changing something
+
+Edit a file in `src/` and commit it to `main`. Netlify checks 72 fresh boards, rebuilds the site and puts it live. If a check fails, the old version stays up.
+
+On a computer with [Node](https://nodejs.org) (nothing to install):
+
+```
+npm test          # make boards with every option and check the rules
+npm run build     # write dist/index.html, which opens in any browser
+```
+
+## Credits
+
+The typeface is [National Park](https://github.com/benhoepner/National-Park), under the SIL Open Font License (see `licenses/`). All artwork was drawn for this project.
+
+Fan-made and unofficial. Not affiliated with CATAN GmbH or Catan Studio.

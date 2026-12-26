@@ -1,0 +1,8 @@
+dist/
+node_modules/
+.netlify/
+.DS_Store
+lab/cache/
+lab/bots/sim
+*.csv
+__pycache__/
