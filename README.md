@@ -22,7 +22,9 @@ The score goes from 0 to 100. A plain random shuffle gets about 49, and the luck
 
 Some things are never allowed: matching tiles touching, a 6 or 8 touching another, matching numbers touching, a 2 next to a 12, a spot above 11 dots, or a spot where all three tiles are weak.
 
-## The two sliders
+## Easy, Medium, Hard and the two sliders
+
+Easy, Medium and Hard on top of the page put both sliders all the way left, in the middle, or all the way right. The sliders themselves are in the menu behind the gear, with everything else.
 
 All the way left is the fairest board. Sliding right asks for more variety, and the search then aims for exactly that much:
 

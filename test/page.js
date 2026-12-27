@@ -57,6 +57,20 @@ const E = require('../src/engine.js')(),
         null,
         { timeout: 20000 }
       );
+    const isOpen = () => page.evaluate(() => document.documentElement.classList.contains('open'));
+    const menu = async want => {
+      if ((await isOpen()) !== want) await page.click('#gear');
+      await page.waitForTimeout(60);
+    };
+    // presses a button wherever it is: the menu opens for its own buttons and, on phones, closes for the ones on the map
+    const tap = async sel => {
+      const inside = await page
+        .locator(sel)
+        .first()
+        .evaluate(x => !!x.closest('#menu'));
+      await menu(inside || (!phone && (await isOpen())));
+      await page.click(sel);
+    };
     const code = () => page.evaluate(() => location.hash),
       tiles = () => page.locator('#board .hx').count();
     await page.goto(site);
@@ -66,16 +80,36 @@ const E = require('../src/engine.js')(),
     ok(/^#b-4[0-9A-Z]{5}-[0-9A-Z]{6}-[0-9A-Z]{6}-[0-9A-Z]{4}$/.test(first), 'first board ' + first);
     ok(+(await page.textContent('#total')) >= 88, 'score ' + (await page.textContent('#total')));
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
-    const view = await page.evaluate(() => {
+    const view = await page.evaluate(width => {
       const b = document.getElementById('board').getBoundingClientRect(),
         bar = document.querySelector('.bar');
       return {
         top: b.top,
         bottom: b.bottom,
-        end: getComputedStyle(bar).position === 'fixed' ? bar.getBoundingClientRect().top : innerHeight
+        end: width >= 1000 || innerHeight < 520 ? innerHeight : bar.getBoundingClientRect().top
       };
-    });
+    }, width);
     ok(view.top >= 0 && view.bottom <= view.end + 2, 'whole map in view');
+    const shut = () =>
+      page.evaluate(() => {
+        const m = document.getElementById('menu').getBoundingClientRect();
+        return document.getElementById('menu').inert && (m.width < 1 || m.left >= innerWidth - 1);
+      });
+    ok(await shut(), 'it starts with just the board');
+    await page.click('#gear');
+    const squares = await page.evaluate(() => {
+      const r = document.querySelector('.tools').getBoundingClientRect(),
+        m = document.getElementById('menu').getBoundingClientRect();
+      return r.left >= 0 && r.right <= m.left + 1 && m.right <= innerWidth + 1 && m.width > 200;
+    });
+    ok(squares && !(await shut()), 'the gear slides the menu out and stays next to it');
+    await page.click('#gear');
+    ok(await shut(), 'and puts it away again');
+    if (phone) {
+      await page.click('#gear');
+      await page.mouse.click(20, height - 160);
+      ok(await shut(), 'a tap on the map next to the menu closes it too');
+    }
     const small = await page.evaluate(() =>
       [...document.querySelectorAll('button,input,summary')]
         .filter(
@@ -86,37 +120,37 @@ const E = require('../src/engine.js')(),
     );
     ok(!small, 'buttons are at least 44 px ' + small);
 
-    await page.click('#go');
+    await tap('#go');
     await ready();
     const second = await code();
     ok(second !== first, 'New board gives another board');
-    await page.click('#back');
+    await tap('#back');
     ok((await code()) === first, 'back');
-    await page.click('#fwd');
+    await tap('#fwd');
     ok((await code()) === second, 'forward');
-    await page.click('#seats [data-v="6"]');
+    await tap('#seats [data-v="6"]');
     await ready();
     ok(
       (await tiles()) === 30 && (await page.textContent('#rows')).includes('5-6 player extension'),
       '6 players: 30 tiles, and it says which box they come from'
     );
-    await page.click('#back');
+    await tap('#back');
     ok((await tiles()) === 19 && !(await page.textContent('#rows')).includes('extension'), 'back to 4 players');
     for (const v of ['center', 'coast', 'any']) {
-      await page.click(`#desert [data-v="${v}"]`);
+      await tap(`#desert [data-v="${v}"]`);
       await ready();
       const d = await page.evaluate(() =>
         [...document.querySelectorAll('#board .hx')].findIndex(x => x.dataset.r === '5')
       );
       ok(v === 'center' ? d === 9 : v === 'coast' ? ![4, 5, 8, 9, 10, 13, 14].includes(d) : true, 'desert ' + v);
     }
-    await page.click('#harbors [data-v="printed"]');
+    await tap('#harbors [data-v="printed"]');
     await ready();
     ok(!(await page.locator('#checks .bad').count()), 'printed harbors, no false warning');
-    await page.click('#harbors [data-v="shuffled"]');
+    await tap('#harbors [data-v="shuffled"]');
     await ready();
 
-    await page.click('#swap');
+    await tap('#swap');
     const other = await page.evaluate(() => {
       const l = [...document.querySelectorAll('#board .hx')];
       return l.findIndex((x, i) => i > 2 && x.dataset.r !== l[0].dataset.r);
@@ -126,17 +160,18 @@ const E = require('../src/engine.js')(),
     await page.locator('#board .hx').nth(other).click();
     ok((await code()) !== before, 'swapping two tiles changes the board, score ' + (await page.textContent('#total')));
     await page.keyboard.press('Escape');
-    await page.click('#back');
+    await tap('#back');
     ok((await code()) === before, 'back undoes the swap');
-    await page.click('#market button:nth-child(3)');
+    await tap('#market button:nth-child(3)');
     ok((await page.locator('#board.lit .hx.on').count()) === 4, 'sheep lights up 4 tiles');
-    await page.click('#market button:nth-child(3)');
-    await page.click('#pins');
+    await tap('#market button:nth-child(3)');
+    await tap('#pins');
     ok((await page.locator('#pinlayer > g').count()) === 8, '8 first spots shown');
-    await page.click('#pins');
+    await tap('#pins');
 
     // the two sliders
     const slide = async (id, to) => {
+      await menu(true);
       await page.focus('#' + id);
       await page.keyboard.press('Home');
       for (let i = 0; i < to; i++) await page.keyboard.press('ArrowRight');
@@ -183,15 +218,36 @@ const E = require('../src/engine.js')(),
       'sliders back to the left give an even board, score ' + (await page.textContent('#total'))
     );
 
+    // Easy, Medium, Hard
+    const lit = () => page.evaluate(() => document.querySelector('#level [aria-pressed=true]')?.textContent || 'none');
+    ok((await lit()) === 'Easy', 'both sliders left is Easy');
+    for (const [name, v] of [
+      ['Hard', '10'],
+      ['Medium', '5'],
+      ['Easy', '0']
+    ]) {
+      await tap(`#level [data-v="${v}"]`);
+      await ready();
+      ok(
+        (await lit()) === name && (await page.inputValue('#tiles')) === v && (await page.inputValue('#dots')) === v,
+        `${name}: sliders at ${v}, score ${await page.textContent('#total')}`
+      );
+    }
+    await slide('tiles', 3);
+    ok((await lit()) === 'none', 'own slider settings are none of the three');
+    await tap('#level [data-v="0"]');
+    await ready();
+
     // crazy mode
     const calm = await code();
-    await page.click('#crazy');
+    await tap('#crazy');
     await ready();
     const doomed = () => page.evaluate(() => document.body.classList.contains('doom'));
     ok(
       (await doomed()) &&
         +(await page.textContent('#total')) < 10 &&
         (await page.textContent('#go')) === 'New disaster' &&
+        (await lit()) === 'none' &&
         (await page.isDisabled('#tiles')) &&
         (await page.locator('#checks .bad').count()) >= 3,
       `crazy mode: score ${await page.textContent('#total')}, ${await page.textContent('#checks .bad:nth-child(2) small')}`
@@ -202,7 +258,7 @@ const E = require('../src/engine.js')(),
     await third.waitForFunction(() => document.body.classList.contains('ready'));
     ok(await third.evaluate(() => document.body.classList.contains('doom')), 'a link to a disaster opens as one');
     await third.close();
-    await page.click('#go');
+    await tap('#go');
     await ready();
     ok((await doomed()) && (await code()) !== disaster, 'New disaster gives another one');
     ok(
@@ -215,10 +271,10 @@ const E = require('../src/engine.js')(),
       }),
       'the label at zero is not cut off'
     );
-    await page.click('#back');
-    await page.click('#back');
+    await tap('#back');
+    await tap('#back');
     ok((await code()) === calm && !(await doomed()), 'going back to a normal board turns the sea blue again');
-    await page.click('#crazy');
+    await tap('#crazy');
     await ready();
     ok(
       !(await doomed()) &&
@@ -229,7 +285,7 @@ const E = require('../src/engine.js')(),
     );
 
     const now = await code();
-    await page.click('#copy');
+    await tap('#copy');
     const link = await page.evaluate(() => navigator.clipboard.readText());
     ok(link === site + now && (await page.textContent('#msg')).startsWith('Link copied'), 'copied link ' + link);
     const friend = await browser.newPage();
@@ -237,20 +293,23 @@ const E = require('../src/engine.js')(),
     await friend.waitForFunction(() => document.body.classList.contains('ready'));
     ok((await friend.evaluate(() => location.hash)) === now, 'the link opens the same board for someone else');
     await friend.close();
-    await page.click('#go');
+    await tap('#go');
     await ready();
+    await menu(true);
     await page.fill('#code', link);
-    await page.click('#load');
+    await tap('#load');
     ok((await code()) === now, 'a pasted link loads');
+    await menu(true);
     await page.fill('#code', first.slice(3).toLowerCase());
-    await page.click('#load');
+    await tap('#load');
     ok((await code()) === first, 'a typed code loads');
+    await menu(true);
     await page.fill('#code', 'HELLO');
-    await page.click('#load');
+    await tap('#load');
     ok((await page.textContent('#msg')).includes('typo'), 'a wrong code is refused');
 
     await page.evaluate(() => (navigator.canShare = undefined));
-    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    const [file] = await Promise.all([page.waitForEvent('download'), tap('#save')]);
     const png = fs.readFileSync(await file.path());
     ok(
       /^catan-board-.*\.png$/.test(file.suggestedFilename()) && png.length > 2e5 && png.readUInt32BE(16) === 2000,
@@ -265,7 +324,7 @@ const E = require('../src/engine.js')(),
     await ready();
     ok((await code()) === first, 'coming back later shows the last board');
     await page.evaluate(() => document.querySelector('summary').scrollIntoView({ block: 'center' }));
-    await page.click('summary');
+    await tap('summary');
     ok((await page.textContent('#formula')).includes('30%'), 'the formula opens');
 
     // Netlify can add a badge to the bottom right corner of free sites

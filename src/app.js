@@ -55,7 +55,8 @@
     trouble = []; // again: an option changed during a search; drop: another board was opened during it
   const modeOf = seats => (seats < 5 ? 'base' : 'big'),
     fmt = n => n.toLocaleString('en-US'),
-    calm = matchMedia('(prefers-reduced-motion: reduce)');
+    calm = matchMedia('(prefers-reduced-motion: reduce)'),
+    small = matchMedia('(max-width: 999px)'); // the menu covers the map here instead of sitting next to it
   const printed = b => E.G[b.mode].spots.every((s, i) => b.harb[i] === s.printed);
 
   /* ---------- search, off the main thread when the browser allows it ---------- */
@@ -352,6 +353,8 @@
     }
     $('crazy').setAttribute('aria-pressed', S.crazy);
     $('crazy').textContent = S.crazy ? 'Turn off' : 'Turn on';
+    for (const x of $('level').children)
+      x.setAttribute('aria-pressed', !S.crazy && S.tiles === +x.dataset.v && S.dots === +x.dataset.v);
   }
   function hist() {
     const el = $('hist'),
@@ -391,7 +394,7 @@
     $('formula').innerHTML =
       `<ul class="fx">${CHECK.map(([k, t]) => `<li><b>${pc(k)}</b><p><strong>${t}.</strong> ${say[k]}</p></li>`).join('')}</ul>
       <div class="fx"><p>Numbers are dealt out evenly first. Then the search tries thousands of layouts and keeps the best one. Random boards score about ${Math.round(H.mid)}, and the luckiest of ${fmt(H.n)} got ${Math.round(H.max)}.</p>
-      <p><strong>The sliders.</strong> These are the rules with both sliders all the way left. Slide right and the search aims for that much variety instead, while fair starts and harbors still count in full. In 4-player bot games the best seat won 9 more games per 100 than the worst with both sliders on the mark, and 11 more all the way right. On random shuffles it was 15.</p>
+      <p><strong>Easy, Medium, Hard.</strong> These are the rules on Easy, with both sliders all the way left. Medium puts them in the middle and Hard all the way right. Slide right and the search aims for that much variety instead, while fair starts and harbors still count in full. In 4-player bot games the best seat won 9 more games per 100 than the worst with both sliders on the mark, and 11 more all the way right. On random shuffles it was 15.</p>
       <p><strong>Crazy mode.</strong> The same formula upside down. The search keeps the worst board it can find, using exactly the tiles in the box. Bots hated it: one resource dried up in 93% of games.</p>
       <p><strong>Does it play better?</strong> Bots played ${fmt(BOTS.games)} full games to find out, with both sliders left. Here are the ${board.seats}-player results. Shorter is fairer.</p>
       ${[
@@ -508,14 +511,21 @@
       localStorage.setItem(KEY, JSON.stringify(state()));
     } catch {}
   }
+  function menu(open) {
+    document.documentElement.classList.toggle('open', open);
+    $('menu').inert = !open;
+    $('gear').setAttribute('aria-expanded', open);
+    $('gear').setAttribute('aria-label', open ? 'Close settings' : 'Settings');
+  }
+  const isOpen = () => document.documentElement.classList.contains('open');
+  // something is about to happen on the map: on a phone the menu gets out of the way first
   const toMap = () => {
+    if (small.matches && isOpen()) menu(false);
     const r = $('board').getBoundingClientRect();
-    if (r.top < -40 || r.bottom > innerHeight)
-      $('board').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+    if (r.top < -40 || r.top > innerHeight / 2) scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
   };
   const nap = ms => new Promise(f => setTimeout(f, ms));
-  async function fresh(stay) {
-    // stay: a slider was moved, so leave the page where it is as long as most of the map is in view
+  async function fresh() {
     if (busy) {
       if (drop) again = true;
       return;
@@ -559,8 +569,6 @@
     }
     push(r.code, r.tested, v);
     show(true);
-    const at = $('board').getBoundingClientRect();
-    if (stay !== true || at.top + at.height * 0.4 < 0) toMap();
     $('live').textContent = `New board, balance ${Math.round(score.total)} out of 100`;
   }
   const instead = () => {
@@ -578,15 +586,16 @@
     show(true);
   }
   function note(t, bad) {
-    const m = board ? $('msg') : $('tip');
-    if (!board) m.hidden = false;
+    const m = board && isOpen() ? $('msg') : $('tip');
+    m.hidden = false;
     clearTimeout(note.t);
-    m.className = bad ? 'err' : '';
+    m.className = bad ? (m.id === 'msg' ? 'err' : 'bad') : '';
     m.textContent = t;
-    if (t && board) m.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+    if (t && m.id === 'msg') m.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
     if (!bad)
       note.t = setTimeout(() => {
         m.textContent = '';
+        if (m.id === 'tip') light();
       }, 5000);
   }
 
@@ -625,9 +634,22 @@
       if (busy) {
         again = true;
         drop = false;
-      } else fresh(true);
+      } else fresh();
     };
   }
+  // Easy, Medium and Hard put both sliders left, in the middle or right
+  $('level').onclick = e => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v === undefined) return;
+    S.tiles = S.dots = +v;
+    S.crazy = false;
+    marks();
+    if (busy) {
+      again = true;
+      drop = false;
+    } else fresh();
+  };
+  $('gear').onclick = () => menu(!isOpen());
   $('crazy').onclick = () => {
     S.crazy = !S.crazy;
     marks();
@@ -666,6 +688,17 @@
     show(false);
     $('board').querySelector(`[data-h="${h}"]`)?.focus({ preventScroll: true });
   }
+  document.querySelector('.sea').addEventListener(
+    'click',
+    e => {
+      // a tap on the strip of map next to an open menu closes it
+      if (small.matches && isOpen() && !e.target.closest('.tools')) {
+        e.stopPropagation();
+        menu(false);
+      }
+    },
+    true
+  );
   $('board').onclick = e => {
     const x = e.target.closest('.hx');
     if (x) tapTile(x);
@@ -747,7 +780,13 @@
     if (e.target.closest?.('input') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     if (e.key === 'ArrowLeft') step(-1);
     if (e.key === 'ArrowRight') step(1);
-    if (e.key === 'Escape' && S.swap) swapMode(false);
+    if (e.key === 'Escape') {
+      if (S.swap) swapMode(false);
+      else if (isOpen()) {
+        menu(false);
+        $('gear').focus();
+      }
+    }
   });
   addEventListener('hashchange', () => {
     const b = E.decode(location.hash),

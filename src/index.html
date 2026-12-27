@@ -39,6 +39,9 @@
         <div class="top">
           <h1>Catan board generator</h1>
           <p class="sr" id="live" role="status"></p>
+          <div class="seg" id="level" role="group" aria-label="Difficulty">
+            <button data-v="0">Easy</button><button data-v="5">Medium</button><button data-v="10">Hard</button>
+          </div>
           <div class="who">
             <span id="lp">Players</span>
             <div class="seg" id="seats" role="group" aria-labelledby="lp">
@@ -87,86 +90,100 @@
             </svg>
           </button>
         </div>
+        <div class="tools">
+          <button class="tool" id="gear" aria-label="Settings" aria-expanded="false" aria-controls="menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                fill-rule="evenodd"
+                d="M10.19 4.10L10.42 1.52L13.58 1.52L13.81 4.10L16.31 5.14L18.29 3.47L20.53 5.71L18.86 7.69L19.90 10.19L22.48 10.42L22.48 13.58L19.90 13.81L18.86 16.31L20.53 18.29L18.29 20.53L16.31 18.86L13.81 19.90L13.58 22.48L10.42 22.48L10.19 19.90L7.69 18.86L5.71 20.53L3.47 18.29L5.14 16.31L4.10 13.81L1.52 13.58L1.52 10.42L4.10 10.19L5.14 7.69L3.47 5.71L5.71 3.47L7.69 5.14ZM8.30 12a3.70 3.70 0 1 0 7.40 0a3.70 3.70 0 1 0 -7.40 0Z"
+              />
+            </svg>
+          </button>
+        </div>
       </section>
-      <div class="info">
-        <section class="wild wide" aria-label="Variability">
-          <div class="sl">
-            <label for="tiles">Resource variability</label><output id="tilesv" for="tiles"></output>
-            <input type="range" id="tiles" min="0" max="10" step="1" value="0" />
-          </div>
-          <div class="sl">
-            <label for="dots">Dot variability</label><output id="dotsv" for="dots"></output>
-            <input type="range" id="dots" min="0" max="10" step="1" value="0" />
-          </div>
-          <p>Left is fairest. The mark is a normal random shuffle.</p>
-          <div class="row">
-            <span><b>Crazy mode</b> The worst map imaginable</span
-            ><button class="btn" id="crazy" aria-pressed="false">Turn on</button>
-          </div>
-        </section>
-        <section class="mkt">
-          <h2 id="mh">Even market</h2>
-          <p>Longer bar, pays more often. Tap one to find it on the map.</p>
-          <div class="mk" id="market"></div>
-        </section>
-        <section>
-          <h2>Balance check</h2>
-          <svg class="hist" id="hist" role="img"></svg>
-          <ul class="ck" id="checks"></ul>
-        </section>
-        <section class="opt wide">
-          <h2>Options</h2>
-          <div class="row">
-            <span id="ld">Desert</span>
-            <div class="seg" id="desert" role="group" aria-labelledby="ld">
-              <button data-v="any">Anywhere</button><button data-v="center">Middle</button
-              ><button data-v="coast">Coast</button>
+      <aside class="menu" id="menu" aria-label="Settings" inert>
+        <div class="info">
+          <section class="wild">
+            <h2>Settings</h2>
+            <div class="sl">
+              <label for="tiles">Resource variability</label><output id="tilesv" for="tiles"></output>
+              <input type="range" id="tiles" min="0" max="10" step="1" value="0" />
             </div>
-          </div>
-          <div class="row">
-            <span id="lh">Harbors</span>
-            <div class="seg" id="harbors" role="group" aria-labelledby="lh">
-              <button data-v="shuffled">Shuffled</button><button data-v="printed">As printed on frame</button>
+            <div class="sl">
+              <label for="dots">Dot variability</label><output id="dotsv" for="dots"></output>
+              <input type="range" id="dots" min="0" max="10" step="1" value="0" />
             </div>
-          </div>
-          <div class="row">
-            <span>Good first spots</span><button class="btn" id="pins" aria-pressed="false">Show spots</button>
-          </div>
-          <ul class="st" id="starts" hidden></ul>
-          <div class="row">
-            <span>Change it by hand</span><button class="btn" id="swap" aria-pressed="false">Swap tiles</button>
-          </div>
-        </section>
-        <section class="setup">
-          <h2>Set it up row by row</h2>
-          <ol class="rows" id="rows"></ol>
-        </section>
-        <section>
-          <h2>Share this board</h2>
-          <div class="btns">
-            <button class="btn" id="copy">Copy board code</button
-            ><button class="btn" id="save" hidden>Save picture</button>
-          </div>
-          <div class="load">
-            <input
-              id="code"
-              aria-label="Board code"
-              autocomplete="off"
-              autocapitalize="characters"
-              spellcheck="false"
-              placeholder="Paste a board code"
-            /><button class="btn" id="load">Load</button>
-          </div>
-          <p id="msg" role="status"></p>
-        </section>
-        <section class="wide">
-          <details>
-            <summary>How the formula works</summary>
-            <div class="why" id="formula"></div>
-          </details>
-        </section>
-        <p class="fine wide">Fan-made and unofficial. Not affiliated with CATAN GmbH or Catan Studio.</p>
-      </div>
+            <p>Left is fairest. The mark is a normal random shuffle.</p>
+            <div class="row">
+              <span><b>Crazy mode</b> The worst map imaginable</span
+              ><button class="btn" id="crazy" aria-pressed="false">Turn on</button>
+            </div>
+          </section>
+          <section class="opt">
+            <h2>Options</h2>
+            <div class="row">
+              <span id="ld">Desert</span>
+              <div class="seg" id="desert" role="group" aria-labelledby="ld">
+                <button data-v="any">Anywhere</button><button data-v="center">Middle</button
+                ><button data-v="coast">Coast</button>
+              </div>
+            </div>
+            <div class="row">
+              <span id="lh">Harbors</span>
+              <div class="seg" id="harbors" role="group" aria-labelledby="lh">
+                <button data-v="shuffled">Shuffled</button><button data-v="printed">As printed on frame</button>
+              </div>
+            </div>
+            <div class="row">
+              <span>Good first spots</span><button class="btn" id="pins" aria-pressed="false">Show spots</button>
+            </div>
+            <ul class="st" id="starts" hidden></ul>
+            <div class="row">
+              <span>Change it by hand</span><button class="btn" id="swap" aria-pressed="false">Swap tiles</button>
+            </div>
+          </section>
+          <section class="mkt">
+            <h2 id="mh">Even market</h2>
+            <p>Longer bar, pays more often. Tap one to find it on the map.</p>
+            <div class="mk" id="market"></div>
+          </section>
+          <section>
+            <h2>Balance check</h2>
+            <svg class="hist" id="hist" role="img"></svg>
+            <ul class="ck" id="checks"></ul>
+          </section>
+          <section class="setup">
+            <h2>Set it up row by row</h2>
+            <ol class="rows" id="rows"></ol>
+          </section>
+          <section>
+            <h2>Share this board</h2>
+            <div class="btns">
+              <button class="btn" id="copy">Copy board code</button
+              ><button class="btn" id="save" hidden>Save picture</button>
+            </div>
+            <div class="load">
+              <input
+                id="code"
+                aria-label="Board code"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="Paste a board code"
+              /><button class="btn" id="load">Load</button>
+            </div>
+            <p id="msg" role="status"></p>
+          </section>
+          <section>
+            <details>
+              <summary>How the formula works</summary>
+              <div class="why" id="formula"></div>
+            </details>
+          </section>
+          <p class="fine">Fan-made and unofficial. Not affiliated with CATAN GmbH or Catan Studio.</p>
+        </div>
+      </aside>
     </main>
     <script>
       /*DIGITS*/
