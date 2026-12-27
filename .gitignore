@@ -6,3 +6,7 @@ lab/cache/
 lab/bots/sim
 *.csv
 __pycache__/
+lab/reader/*.bin
+lab/reader/train
+lab/reader/*.json
+lab/reader/*/

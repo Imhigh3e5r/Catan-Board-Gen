@@ -287,6 +287,135 @@ const E = require('../src/engine.js')(),
       'crazy mode off: score ' + (await page.textContent('#total'))
     );
 
+    // the spot checker
+    const corner = (x, y) =>
+      page.evaluate(
+        ([x, y]) => {
+          const p = new DOMPoint(x, y).matrixTransform(document.getElementById('board').getScreenCTM());
+          return [p.x, p.y];
+        },
+        [x, y]
+      );
+    await menu(false);
+    await page.mouse.click(...(await corner(0, 200)));
+    const cardText = await page.textContent('#card');
+    ok(
+      /(Great|Good|Okay|Weak) spot.*Number \d+ of 54.*\d+ dots?, pays on \d+% of rolls/.test(cardText),
+      'tapping a corner: ' + cardText.trim()
+    );
+    ok((await page.locator('#card .tcs .tc').count()) === 3, 'with its three tiles');
+    await page.keyboard.press('Escape');
+    ok(await page.isHidden('#card'), 'Escape puts it away');
+    await page.mouse.click(...(await corner(0, 0)));
+    ok(
+      (await page.isHidden('#card')) && (await page.locator('#board .hx.on').count()) !== 1,
+      'the middle of a tile still lights up its resource'
+    );
+    await page.mouse.click(...(await corner(0, 0)));
+
+    // the setup helper
+    await page.click('#help');
+    const heard = [];
+    for (let i = 0; i < 19; i++) {
+      heard.push((await page.textContent('#card .ct b')).trim());
+      const at = await page.evaluate(() => [
+        document.querySelectorAll('#board .hx.now').length,
+        document.querySelectorAll('#board .hx.done').length
+      ]);
+      if (at[0] !== 1 || at[1] !== i) heard.push('WRONG TILE ' + at);
+      if (i === 18) {
+        const over = await page.evaluate(() => {
+          const a = document.querySelector('#board .hx.now').getBoundingClientRect(),
+            b = document.getElementById('card').getBoundingClientRect();
+          return a.bottom - 8 > b.top && a.right > b.left && a.left < b.right;
+        });
+        ok(!over, 'the last tile is not under the card');
+      }
+      await page.click('[data-card="next"]');
+    }
+    const listed = await page.evaluate(() =>
+      [...document.querySelectorAll('#rows li span')]
+        .slice(0, 5)
+        .map(x => x.textContent.replaceAll('\u00a0', ' '))
+        .join(', ')
+    );
+    ok(heard.join(', ') === listed, 'the helper goes through all 19 tiles in the order of the list');
+    await page.click('[data-card="next"]');
+    await page.click('.card .btn.on');
+    ok((await page.isHidden('#card')) && !(await page.locator('#board.steps').count()), 'and ends');
+
+    // photos of real boards
+    const seenV = () => page.evaluate(() => !document.getElementById('verdict').hidden);
+    for (const shot of JSON.parse(fs.readFileSync(__dirname + '/photos/answers.json'))) {
+      const before = await code();
+      await menu(false);
+      await page.click('#cam');
+      if (shot.mode === 'big') await page.click('[data-kind="big"]');
+      await page.setInputFiles('#photo label:last-of-type input', __dirname + '/photos/' + shot.file);
+      await page.waitForSelector('#photo .net path', { state: 'attached', timeout: 60000 });
+      const title = await page.textContent('#photo h2');
+      await page.click('[data-go="read"]');
+      await page.waitForSelector('#photo .chip', { state: 'attached', timeout: 90000 });
+      const names = ['Wood', 'Brick', 'Sheep', 'Wheat', 'Ore', 'Desert'],
+        read = await page.evaluate(() =>
+          [...document.querySelectorAll('#photo .chip')].map(x => x.getAttribute('aria-label').trim())
+        ),
+        right = shot.res.map((r, i) => names[r] + (shot.num[i] ? ' ' + shot.num[i] : '')),
+        off = right.map((_, i) => i).filter(i => read[i] !== right[i]);
+      ok(
+        title === 'Found it' && off.length <= 3,
+        `photo ${shot.file}: found by itself, ${right.length - off.length} of ${right.length} tiles read right`
+      );
+      // fix what is wrong, by tapping
+      const i = off[0] ?? 0;
+      for (const j of off) {
+        await page.locator('#photo .chip').nth(j).click();
+        await page.click(`#photo [data-r="${shot.res[j]}"]`);
+        if (shot.num[j]) await page.click(`#photo [data-n="${shot.num[j]}"]`);
+      }
+      const fixed = await page.evaluate(() =>
+        [...document.querySelectorAll('#photo .chip')].map(x => x.getAttribute('aria-label').trim())
+      );
+      ok(
+        fixed.join() === right.join(),
+        'and all right after ' + off.length + ' fixes' + (off.length ? ', first at tile ' + (i + 1) : '')
+      );
+      await page.click('[data-go="done"]');
+      await page.waitForFunction(b => location.hash !== b, before);
+      ok(
+        !(await page.isHidden('#verdict')) &&
+          (await page.locator('#verdict .vl button').count()) >= 3 &&
+          /^\d+ out of 100/.test(await page.textContent('#vsum')),
+        'the verdict: ' + (await page.textContent('#vsum'))
+      );
+      const shown = await page.evaluate(() =>
+        [...document.querySelectorAll('#board .hx')].map(x => x.getAttribute('data-r')).join()
+      );
+      ok(shown === shot.res.join(), 'the same board is on the map');
+    }
+    await page.waitForSelector('#vfix:not([hidden])', { timeout: 30000 }).catch(() => {});
+    if (!(await page.isHidden('#vfix'))) {
+      const was = +(await page.textContent('#total'));
+      await tap('#vswap');
+      ok(
+        +(await page.textContent('#total')) > was,
+        'the quick fix helps: ' + was + ' becomes ' + (await page.textContent('#total'))
+      );
+    }
+    const line = page.locator('#verdict .vl button:enabled').first();
+    if (await line.count()) {
+      await menu(true);
+      await line.click();
+      ok((await page.locator('#board .hx.on').count()) > 0, 'a line of the verdict lights up its tiles');
+    }
+    await page.reload();
+    await ready();
+    ok(await seenV(), 'the verdict is still there after a reload');
+    await tap('#seats [data-v="4"]');
+    if ((await tiles()) !== 19) await ready();
+    await ready();
+    ok(!(await seenV()), 'and gone on a new board');
+
     // Seafarers
     await tap('#boat');
     await ready();

@@ -348,6 +348,48 @@ for (let i = 0; i < 160; i++) {
   if (contents(b).some(p => !/one sea tile/.test(p))) wrong++;
   if (fairness(b).length) caught++;
 }
+// boards from a photo: any mix of tiles gets a code of its own. And the verdict has to notice what is wrong, and stay calm when nothing is
+{
+  const A = require('../src/advice.js')(E),
+    kinds = [
+      ['', 3],
+      ['', 4],
+      ['', 6],
+      ['deans', 5],
+      ['deans', 6]
+    ];
+  for (let i = 0; i < 50; i++) {
+    const b = E.randomBoard(...kinds[i % 5], dice),
+      h = b.res.findIndex(r => r < 5);
+    b.res[h] = (b.res[h] + 1) % 5;
+    b.harb[2] = i % 6;
+    const c = E.encode(b),
+      back = E.decode(c);
+    if (c[0] !== 'X' || !back || ['res', 'num', 'harb'].some(k => back[k].join() !== b[k].join()) || E.tidy(c) !== c)
+      wrong++;
+    if (E.decode(c.replace(/.$/, x => (x === '7' ? '8' : '7')))) wrong++;
+  }
+  for (const seats of [4, 6]) {
+    const easy = A.verdict(E.generate({ seats }, 11).board),
+      crazy = A.verdict(E.generate({ seats, crazy: true }, 11).board);
+    if (easy.bad.length || easy.good.length < 3 || crazy.bad.length < 5) wrong++;
+    const b = E.randomBoard('', seats, dice),
+      it = A.improve(b);
+    let s;
+    do s = it.next();
+    while (!s.done);
+    if (!s.value || Math.abs(E.evaluate(E.decode(E.encode(s.value.board))).total - s.value.total) > 1e-6) wrong++;
+    // every corner: dots and chance counted again
+    for (const c of A.corners(b)) {
+      const n = c.tiles.map(t => t.num).filter(x => x);
+      if (
+        c.dots !== n.reduce((x, y) => x + DOTS[y], 0) ||
+        Math.abs(c.chance - [...new Set(n)].reduce((x, y) => x + DOTS[y], 0) / 36) > 1e-9
+      )
+        wrong++;
+    }
+  }
+}
 console.log(
   `${boards} Seafarers boards, ${broken} broken, lowest score on easy ${lowest.toFixed(1)}, ${((Date.now() - started) / 1000).toFixed(0)} s. Random setups caught: ${caught} of 160.`
 );
@@ -355,4 +397,5 @@ for (let i = 0; i < 40; i++) {
   const b = E.randomBoard('deans', 5 + (i % 2), dice);
   if (deans(b, false).length || !deans(b, true).length) wrong++;
 }
+if (wrong) console.log(`${wrong} WRONG in the last checks`);
 if (broken || wrong || caught < 158 || lowest < 80) process.exit(1);

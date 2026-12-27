@@ -18,7 +18,14 @@ const parts = {
     '// numerals from the National Park typeface (SIL Open Font License)\nconst DIG = ' + read('digits.json') + ';',
   '/*ENGINE*/': script('engine.js'),
   '/*SEA*/': script('sea.js'),
+  '/*ADVICE*/': script('advice.js'),
   '/*ART*/': script('art.js'),
+  '/*SCAN*/':
+    '// the number reader for photos, trained by lab/reader\nconst NET = ' +
+    read('reader.json') +
+    ';\n' +
+    script('scan.js'),
+  '/*PHOTO*/': script('photo.js'),
   '/*APP*/': script('app.js')
 };
 let html = read('index.html');

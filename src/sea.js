@@ -89,14 +89,17 @@ function makeSea(E) {
   DEANS.main = G.deans.hexes.map(h => frame(11).id.get([h.q, h.r].join()));
   DEANS.spots = ['-2,-3', '5,-3'].map(k => frame(11).id.get(k));
   // what goes into the pile: tiles by kind, and the number tokens, or null when the gold uses a token that is not there
-  function pile(gold) {
-    const nums = TOKENS.slice();
-    for (const n of [...SPEC.deans.nums, ...gold]) {
+  function pile(gold, b) {
+    const S = SPEC.deans,
+      nums = TOKENS.slice(),
+      used = b ? E.tally([...b.res], 8) : S.tiles;
+    for (const n of [...(b ? [...b.num].filter(x => x) : S.nums), ...gold]) {
       const i = nums.indexOf(n);
       if (i < 0) return null;
       nums.splice(i, 1);
     }
-    return { tiles: BOX.map((c, r) => c - (SPEC.deans.tiles[r] || 0) - (r === GOLD ? 2 : 0)), nums };
+    const tiles = BOX.map((c, r) => c - (used[r] || 0) - (r === GOLD ? 2 : 0));
+    return tiles.some(n => n < 0) ? null : { tiles, nums };
   }
   // numbers for the two gold fields: equally good, less so with the dot slider up. Only crazy mode gives one a 6 or 8
   function corners(R, dots = 0, crazy) {
@@ -508,7 +511,95 @@ function makeSea(E) {
       .join('')
       .match(/.{1,6}/g)
       .join('-');
+  /* Boards from a photo may not have exactly the tiles of the box (house rules, spare parts). Their code spells out every tile:
+     an X, then which map, then the tiles, numbers and harbors one by one. */
+  const LOOSE = [
+    ['', 3],
+    ['', 4],
+    ['', 5],
+    ['', 6],
+    ['deans', 5],
+    ['deans', 6]
+  ];
+  const looseSize = (g, sea) => 51n ** BigInt(g.N) * 6n ** BigInt(g.spots.length) * (sea ? 100n : 1n);
+  function official(b) {
+    // exactly the tiles, numbers and harbors of the box?
+    const S = SPEC[b.mode],
+      same = (l, m) =>
+        [...l].sort((x, y) => x - y).join() ===
+        m
+          .slice()
+          .sort((x, y) => x - y)
+          .join();
+    return (
+      same(b.res, bagOf(S.tiles)) &&
+      same(
+        [...b.num].filter(x => x),
+        S.nums
+      ) &&
+      same(b.harb, S.harbors) &&
+      (!b.out || !!pile(b.out.num))
+    );
+  }
+  function encodeLoose(b) {
+    const g = G[b.mode],
+      d = [];
+    let n = 0n;
+    b.res.forEach((r, i) => (n = n * 51n + BigInt(r === DESERT ? 50 : r * 10 + FACES.indexOf(b.num[i]))));
+    b.harb.forEach(h => (n = n * 6n + BigInt(h)));
+    if (b.sea) n = n * 100n + BigInt(FACES.indexOf(b.out.num[0]) * 10 + FACES.indexOf(b.out.num[1]));
+    for (let z = looseSize(g, b.sea) - 1n; z > 0n; z /= 32n) {
+      d.unshift(Number(n % 32n));
+      n /= 32n;
+    }
+    d.unshift(
+      29,
+      LOOSE.findIndex(l => l[0] === b.sea && l[1] === b.seats)
+    );
+    return chunks(d.concat(checkOf(d)));
+  }
+  function decodeLoose(d) {
+    const code = chunks(d),
+      check = d.pop(),
+      [sea, seats] = LOOSE[d[1]] || [];
+    if (!seats || checkOf(d) !== check) return null;
+    const mode = modeOf(sea, seats),
+      g = G[mode],
+      max = looseSize(g, sea);
+    let n = 0n,
+      len = 2;
+    for (let z = max - 1n; z > 0n; z /= 32n) len++;
+    for (const x of d.slice(2)) n = n * 32n + BigInt(x);
+    if (d.length !== len || n >= max) return null;
+    const take = m => {
+      const x = Number(n % m);
+      n /= m;
+      return x;
+    };
+    const b = {
+      sea,
+      seats,
+      mode,
+      free: true,
+      code,
+      res: new Uint8Array(g.N),
+      num: new Uint8Array(g.N),
+      harb: new Uint8Array(g.spots.length)
+    };
+    if (sea) {
+      const k = take(100n);
+      b.out = golden([FACES[(k / 10) | 0], FACES[k % 10]]);
+    }
+    for (let i = g.spots.length - 1; i >= 0; i--) b.harb[i] = take(6n);
+    for (let i = g.N - 1; i >= 0; i--) {
+      const x = take(51n);
+      b.res[i] = x === 50 ? DESERT : (x / 10) | 0;
+      b.num[i] = x === 50 ? 0 : FACES[x % 10];
+    }
+    return b;
+  }
   function encode(b) {
+    if ((b.free || b.sea === 'deans' || !b.sea) && !b.g && !official(b)) return encodeLoose(b);
     if (!b.sea) return E.encode(b, b.seats);
     const all = counts(b.sea, b.seats),
       nums = l => [...l].filter(x => x);
@@ -541,8 +632,10 @@ function makeSea(E) {
         .replace(/O/g, '0')
         .replace(/[IL]/g, '1'),
       d = [...s].map(ch => ABC.indexOf(ch)),
+      loose = d[0] === 29 && !d.includes(-1) && d.length > 9 && decodeLoose(d.slice()),
       sea = KINDS[(d[0] - 10) >> 2],
       seats = 3 + ((d[0] - 10) & 3);
+    if (loose) return loose;
     if (d.includes(-1) || !(d[0] >= 10) || !sea || (sea === 'deans' && seats < 5)) return null;
     const all = counts(sea, seats),
       code = chunks(d),
@@ -565,7 +658,7 @@ function makeSea(E) {
     const old = E.decode(text);
     if (old) return Object.assign(old, { sea: '' });
     const c = read(text);
-    if (!c) return null;
+    if (!c || c.free) return c;
     const { sea, seats, k } = c,
       list = c.list.map(l => unrank(...l)),
       put = (res, nums) => {
@@ -661,6 +754,7 @@ function makeSea(E) {
     SHORES,
     DOWN,
     pile,
+    official,
     ISLES,
     SHARE,
     WORLD,

@@ -883,6 +883,477 @@ details[open] summary::after {
   background: var(--good);
 }
 
+/* ---------- the little "?" and the card over the bar ---------- */
+#help {
+  position: absolute;
+  right: -7px;
+  bottom: calc(25px + var(--badge));
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+#help span {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  color: #6b787d;
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 26px;
+  text-align: center;
+}
+.card {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  width: min(430px, calc(100vw - 24px));
+  transform: translateX(-50%);
+  background: #fff;
+  color: #10333b;
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+  display: grid;
+  gap: 10px;
+}
+.ct {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  padding-right: 36px;
+}
+.ct > div > b {
+  display: block;
+  font-size: 19px;
+  line-height: 1.2;
+}
+.ct > div > span:not(.tc) {
+  color: #48666d;
+  font-size: 15px;
+}
+.g0,
+.g1 {
+  color: #1f6b47;
+}
+.g3 {
+  color: #b3261e;
+}
+.tcs {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.tc {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 18px;
+}
+.tc .ic {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.tc .r {
+  color: #c9211b;
+}
+.card p {
+  font-size: 16px;
+}
+.x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: #48666d;
+}
+.x svg,
+.round svg {
+  width: 20px;
+  height: 20px;
+}
+.cb {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cb .tr {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: #d5e2e4;
+  overflow: hidden;
+}
+.cb .tr i {
+  display: block;
+  height: 100%;
+  background: #1f6b47;
+}
+.card .btn {
+  background: #eaf3f4;
+  color: #10333b;
+}
+.card .btn.on {
+  background: var(--sun);
+  color: var(--sunink);
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#board {
+  transition: transform 0.2s;
+}
+.guided #board {
+  min-height: 0;
+  margin-bottom: 118px;
+}
+.steps .hx {
+  opacity: 0.16;
+}
+.steps .hx.done {
+  opacity: 1;
+}
+.steps .hx.now {
+  opacity: 1;
+}
+.steps .now .ring {
+  opacity: 1;
+}
+.steps .now .in {
+  stroke: var(--sun);
+}
+
+/* ---------- the verdict on a photographed board ---------- */
+.vl {
+  display: grid;
+  gap: 2px;
+}
+.vl button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  text-align: left;
+  line-height: 1.3;
+  border-radius: 10px;
+}
+.vl button:disabled {
+  cursor: default;
+}
+.vl button::before {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--ground);
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+}
+.vl.good button::before {
+  content: '✓';
+  background: var(--good);
+}
+.vl.bad button::before {
+  content: '!';
+  background: var(--bad);
+}
+@media (hover: hover) {
+  .vl button:enabled:hover {
+    background: var(--soft);
+  }
+}
+#vfixt {
+  flex: 1 1 200px;
+}
+#vbest .btn {
+  display: inline-flex;
+  gap: 10px;
+  padding: 4px 12px;
+}
+#vbest .r {
+  color: var(--bad);
+}
+
+/* ---------- the photo screen ---------- */
+#photo {
+  border: 0;
+  padding: 0;
+  margin: auto;
+  width: min(860px, 100vw);
+  max-width: none;
+  height: min(860px, 100dvh);
+  max-height: none;
+  background: var(--ground);
+  color: var(--ink);
+  border-radius: 20px;
+  overflow: hidden;
+}
+#photo[open] {
+  display: flex;
+  flex-direction: column;
+}
+#photo.short {
+  height: fit-content;
+}
+#photo::backdrop {
+  background: rgb(4 24 30 / 0.7);
+}
+#photo header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 6px 18px;
+}
+#photo header h2 {
+  flex: 1;
+}
+.round {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--soft);
+}
+#photo .pad {
+  padding: 6px 18px 24px;
+  display: grid;
+  gap: 18px;
+  overflow: auto;
+}
+#photo .mid {
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  font-weight: 700;
+}
+#photo .seg {
+  background: var(--soft);
+  justify-self: start;
+}
+#photo .seg button {
+  color: var(--ink);
+}
+#photo .seg button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--ground);
+}
+#photo .two {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#photo label {
+  position: relative;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  min-height: 58px;
+  flex: 1 1 180px;
+  max-width: 340px;
+  border-radius: 16px;
+}
+#photo input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 0;
+}
+#photo label:focus-within {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.tips {
+  display: grid;
+  gap: 6px;
+  color: var(--dim);
+}
+.tips li {
+  padding-left: 18px;
+  position: relative;
+}
+.tips li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.6em;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sun);
+}
+#photo .fine,
+#photo .say {
+  color: var(--dim);
+  font-size: 16px;
+}
+#photo .say {
+  padding: 0 18px 8px;
+}
+.oh {
+  color: var(--bad);
+  font-weight: 700;
+}
+.stage {
+  flex: 1;
+  min-height: 0;
+  background: #0b2a32;
+}
+.stage svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.net path {
+  fill: rgb(255 194 51 / 0.12);
+  stroke: #ffc233;
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+.dots circle {
+  fill: var(--sun);
+  stroke: #10262c;
+  stroke-width: 3;
+  cursor: grab;
+}
+.dots .touch {
+  fill: rgb(255 255 255 / 0.25);
+  stroke: #fff;
+  stroke-width: 2;
+}
+#photo footer {
+  display: grid;
+  gap: 10px;
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+}
+#photo footer .go {
+  flex: 1 1 150px;
+  max-width: none;
+  min-width: 0;
+  min-height: 54px;
+}
+#photo footer .btn {
+  flex: 0 1 auto;
+  min-height: 54px;
+}
+.chip,
+.hb {
+  cursor: pointer;
+  outline: none;
+}
+.chip .rim {
+  fill: transparent;
+  stroke: rgb(255 255 255 / 0.55);
+  stroke-width: 3;
+}
+.chip .lab {
+  fill: #fffaf0;
+}
+.chip.odd .rim {
+  stroke: #ffc233;
+  stroke-width: 9;
+}
+.chip.odd .lab {
+  fill: #ffd76b;
+}
+.chip.on .rim,
+.chip:focus-visible .rim {
+  stroke: #fff;
+  stroke-width: 12;
+}
+.hb.on rect,
+.hb:focus-visible rect {
+  stroke: #ffc233;
+  stroke-width: 10;
+}
+.ks,
+.ns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.ns {
+  margin-top: 8px;
+}
+.ks button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 0 4px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.ks svg {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--c);
+}
+.ks i {
+  font-style: normal;
+  font-size: 14px;
+}
+.ns button {
+  min-height: 44px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-weight: 700;
+}
+.ns .r {
+  color: var(--bad);
+}
+.ks button[aria-pressed='true'],
+.ns button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 3px var(--ink);
+}
+.spin {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 6px solid var(--line);
+  border-top-color: var(--sun);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (max-width: 700px), (max-height: 520px) {
+  #photo {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  #photo.short {
+    height: 100vh;
+    height: 100dvh;
+  }
+}
+@media (max-height: 520px) {
+  #photo .say {
+    padding-bottom: 4px;
+    font-size: 15px;
+  }
+}
+
 /* ---------- smaller screens: the menu slides over the map and leaves a strip for the squares ---------- */
 @media (max-width: 999px) {
   :root {
@@ -959,6 +1430,16 @@ details[open] summary::after {
   }
   .doom .nav {
     background: #7d231d;
+  }
+  #help {
+    right: 6px;
+    bottom: 100%;
+  }
+  .card {
+    bottom: calc(100% + 8px);
+  }
+  .carded #help {
+    visibility: hidden;
   }
   .go {
     font-size: 20px;
@@ -1109,6 +1590,21 @@ details[open] summary::after {
     gap: 8px;
     padding: 0 0 max(10px, var(--badge));
     background: none;
+  }
+  #help {
+    right: 14px;
+    bottom: calc(4px + var(--badge));
+  }
+  .guided #board {
+    margin-bottom: 0;
+  }
+  .card {
+    left: auto;
+    right: 72px;
+    bottom: 10px;
+    width: 262px;
+    transform: none;
+    z-index: 6;
   }
   .score,
   .go,

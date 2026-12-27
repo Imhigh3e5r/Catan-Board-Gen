@@ -58,6 +58,8 @@
           preserveAspectRatio="xMidYMid meet"
         ></svg>
         <div class="bar">
+          <button id="help" aria-label="Help me set it up"><span aria-hidden="true">?</span></button>
+          <div class="card" id="card" role="status" hidden></div>
           <p id="tip" role="status" hidden></p>
           <div class="score">
             <b id="total">–</b><span>balance<em> score</em><i id="of"></i></span>
@@ -108,10 +110,30 @@
               />
             </svg>
           </button>
+          <button class="tool" id="cam" aria-label="Check a real board with a photo" title="Check a real board">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                fill-rule="evenodd"
+                d="M8.600 4.500h6.800l1.500 2.300h2.900A2.200 2.200 0 0 1 22 9v9a2.200 2.200 0 0 1-2.200 2.200H4.200A2.200 2.200 0 0 1 2 18V9a2.200 2.200 0 0 1 2.200-2.200h2.900zM12 8.700a4.500 4.500 0 1 0 0 9a4.500 4.500 0 1 0 0-9zm0 2a2.500 2.500 0 1 1 0 5a2.500 2.500 0 1 1 0-5z"
+              />
+            </svg>
+          </button>
         </div>
       </section>
       <aside class="menu" id="menu" aria-label="Settings" inert>
         <div class="info">
+          <section class="verdict" id="verdict" hidden>
+            <h2>What’s good, what’s not</h2>
+            <p id="vsum"></p>
+            <ul class="vl bad" id="vbad" aria-label="Not so good"></ul>
+            <ul class="vl good" id="vgood" aria-label="Good"></ul>
+            <div class="row" id="vfix" hidden>
+              <span id="vfixt"></span><button class="btn" id="vswap">Swap them</button>
+            </div>
+            <div class="row"><span>Best corners to start on</span></div>
+            <div class="btns" id="vbest"></div>
+          </section>
           <section class="voy" id="voy" hidden>
             <h2>Seafarers</h2>
             <div class="seg" id="map" role="group" aria-label="Seafarers map">
@@ -151,6 +173,7 @@
                 <button data-v="printed">As printed on frame</button><button data-v="shuffled">Shuffled</button>
               </div>
             </div>
+            <p>Tap any corner on the map to see how good it is.</p>
             <div class="row">
               <span>Good first spots</span><button class="btn" id="pins" aria-pressed="false">Show spots</button>
             </div>
@@ -209,7 +232,10 @@
       /*DIGITS*/
       /*ENGINE*/
       /*SEA*/
+      /*ADVICE*/
       /*ART*/
+      /*SCAN*/
+      /*PHOTO*/
       /*APP*/
     </script>
   </body>

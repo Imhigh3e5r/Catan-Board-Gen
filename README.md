@@ -49,6 +49,18 @@ The boat button adds the Seafarers expansion: for 3 and 4 players with the Seafa
 
 Easy, Medium, Hard, the sliders and crazy mode work there too. Random setups score 47 to 50 on these maps, just like on normal ones.
 
+## Check a real board
+
+The camera button reads a photo of a board on the table and says what is good about it and what is not, which corners are best, and which single swap would help most.
+
+1. **Find the board.** Number tokens are small, light and round, and they lie on a regular grid. The grid that most of them agree with is the board, even when the photo is tilted. It can also be dragged into place.
+2. **Read it.** Tiles are told apart by their color, compared with the paper of the tokens, so yellow lamps do not matter much. Numbers are read by a small neural network (55 KB) that was trained on 320,000 made-up tokens. Both know what is in the box, so there are never five wheat tiles on a normal board.
+3. **Check it.** Every guess is shown on the straightened photo and can be corrected with a tap. Harbors are not read, only guessed.
+
+Everything happens on the visitor's own device. Photos are never uploaded.
+
+On 60 made-up table photos (tilted, dark, with shadows and pieces) that were not used for building it, 59 boards were read without a single mistake. Real photos are harder: they work best from straight above, before the first pieces are on the board.
+
 ## Crazy mode
 
 The same formula upside down: the search keeps the worst board it can find. Matching tiles end up in big lumps, the 6s and 8s pile up in one corner and one resource gets the junk numbers. It still uses exactly the tiles, numbers and harbors from the box. In bot games one resource dried up in 93% of games, and with 4 players the first seat won 32% of them while the last won 21%.
@@ -72,6 +84,9 @@ Plain HTML, CSS and JavaScript. No framework, no server, no accounts and no trac
 |---|---|
 | `src/engine.js` | The brain: the map, the rules, the score and the search |
 | `src/sea.js` | Seafarers: the sea frame, the small islands, the random islands, and one set of functions for every kind of board |
+| `src/advice.js` | How good a corner is, and the verdict on a whole board |
+| `src/scan.js`, `src/reader.json` | Finds and reads a board in a photo, and the trained number reader |
+| `src/photo.js` | The photo screen |
 | `src/art.js` | Draws the tiles, number tokens, icons and harbors |
 | `src/app.js` | Buttons, saving, sharing and everything on the page that moves |
 | `src/index.html`, `src/style.css` | The page and how it looks |

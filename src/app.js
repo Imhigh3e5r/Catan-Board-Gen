@@ -1,5 +1,6 @@
 {
   const E = makeSea(makeEngine()),
+    V = makeAdvice(E),
     A = makeArt(DIG),
     $ = id => document.getElementById(id);
   const NAME = ['Wood', 'Brick', 'Sheep', 'Wheat', 'Ore', 'Desert', 'Gold', 'Sea', 'Face down'],
@@ -55,7 +56,10 @@
     lit: -1,
     pins: false,
     swap: false,
-    pick: -1
+    pick: -1,
+    mark: null, // tiles that a line of the verdict is about
+    spot: null, // the corner that is being looked at
+    step: -1 // where the setup helper is
   }; // tiles, dots: the two sliders, 0-10. hist: { c: board code, t: boards tested, v: [tiles, dots] it was made with }
   let board = null,
     score = null,
@@ -244,7 +248,7 @@
         c =>
           `<g class="hx" data-h="${c.id}" data-r="${c.res}" ${at(c)}><g class="tile" style="--d:${delay(c)}"><use href="#${kind + c.res}"/>${c.num ? A.token(c.num, E.PIP[c.num]) : ''}${live ? `<g class="ring" fill="none"><path ${hex} stroke="#fff" stroke-width="20"/><path class="in" ${hex} stroke-width="11"/></g>` : ''}</g></g>`
       )
-      .join('')}<g class="pins" id="pinlayer"></g>`;
+      .join('')}<g class="pins" id="pinlayer"></g><g class="pins" id="spotmark"></g>`;
   }
   function pinLayer() {
     const el = $('pinlayer');
@@ -409,7 +413,7 @@
         .map(l => l.map(x => x.t || (x.n === 'sea' && x.blank < 2 ? 'Sea' : x.blank + NB + x.n)).join(', ')),
       big = b.seats > 4,
       deans = b.sea === 'deans',
-      pile = deans && E.pile(b.out.num),
+      pile = deans && E.pile(b.out.num, b),
       corner = s => signAt(v, s).cx + signAt(v, s).cy,
       first = deans
         ? g.spots.indexOf(g.spots.reduce((x, y) => (corner(y) < corner(x) ? y : x)))
@@ -432,7 +436,7 @@
           ? tip('Needs the 5-6 player extension. Use all 30 tiles, and only the 28 number tokens from the extension.')
           : '') +
       list.map((l, i) => `<li><b>${deans ? 'Column' : 'Row'} ${i + 1}</b><span>${l}</span></li>`).join('') +
-      (deans
+      (pile
         ? `<li><b>Pile</b><span>Mix these ${pile.tiles.reduce((x, y) => x + y)} face down: ${pile.tiles
             .map((n, r) => n && `${n}${NB}${low(r)}`)
             .filter(Boolean)
@@ -561,7 +565,8 @@
   function light() {
     const el = $('board'),
       bang = new Set();
-    el.classList.toggle('lit', S.lit >= 0);
+    el.classList.toggle('lit', S.lit >= 0 || !!S.mark);
+    el.classList.toggle('steps', S.step >= 0);
     el.classList.toggle('swap', S.swap);
     if (S.swap) {
       const v = E.view(board),
@@ -584,7 +589,9 @@
     el.querySelectorAll('.hx').forEach(t => {
       const h = +t.dataset.h,
         r = +t.dataset.r;
-      t.classList.toggle('on', r === S.lit);
+      t.classList.toggle('on', S.mark ? S.mark.includes(h) : r === S.lit);
+      t.classList.toggle('done', S.step >= 0 && steps.findIndex(x => x.ids.includes(h)) < S.step);
+      t.classList.toggle('now', S.step >= 0 && !!steps[S.step]?.ids.includes(h));
       t.classList.toggle('pick', h === S.pick);
       t.classList.toggle('oops', bang.has(h) && h !== S.pick);
       if (S.swap) {
@@ -614,6 +621,8 @@
     S.sea = b.sea;
     if (b.sea) S.map = b.sea;
     board = b;
+    S.mark = S.spot = null;
+    S.step = -1;
     score = E.evaluate(b);
     doom = score.total < 10; // only crazy mode gets this low
     b.v = now.v = now.v || (doom ? [0, 0] : guess(b, score.raw));
@@ -635,15 +644,18 @@
     panel();
     pinLayer();
     light();
+    card();
+    judge(now);
     save();
     try {
       if (location.protocol !== 'about:' && location.hash !== '#b-' + now.c) location.replace('#b-' + now.c);
     } catch {}
   }
-  function push(c, t = 0, v) {
+  // p: this board came from a photo. 1: harbors are a guess, 2: somebody looked at them
+  function push(c, t = 0, v, p) {
     S.hist = S.hist
       .slice(0, S.at + 1)
-      .concat({ c, t, v })
+      .concat({ c, t, v, p })
       .slice(-40);
     S.at = S.hist.length - 1;
     S.pick = -1;
@@ -756,6 +768,9 @@
 
   /* ---------- controls ---------- */
   function swapMode(on) {
+    S.mark = null;
+    if (S.spot) look(null);
+    if (S.step >= 0) guide(-1);
     S.swap = on;
     S.pick = S.lit = -1;
     light();
@@ -833,6 +848,7 @@
     const x = e.target.closest('button');
     if (!x) return;
     const r = +x.dataset.r;
+    S.mark = null;
     S.lit = S.lit === r ? -1 : r;
     light();
     if (S.lit >= 0) toMap();
@@ -868,7 +884,7 @@
       return c;
     };
     const b = h < E.ISLE ? swap(board, h) : { ...board, out: swap(board.out, h - E.ISLE) };
-    push(E.encode(b), 0, board.v); // still measured against the sliders it was made with
+    push(E.encode(b), 0, board.v, S.hist[S.at].p); // still measured against the sliders it was made with
     show(false);
     $('board').querySelector(`[data-h="${h}"]`)?.focus({ preventScroll: true });
   }
@@ -883,10 +899,254 @@
     },
     true
   );
+  /* ---------- the spot checker: tap a corner of the map ---------- */
+  function cornerAt(e) {
+    const m = $('board').getScreenCTM();
+    if (!m || S.swap || S.step >= 0) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()),
+      v = E.view(board),
+      reach = Math.max(30, Math.min(48, 16 / m.a)); // about a fingertip, but never most of the tile
+    let best = null,
+      d = reach;
+    for (const c of V.corners(board)) {
+      const [x, y] = spot(v, c.X, c.Y),
+        z = Math.hypot(x - p.x, y - p.y);
+      if (z < d) {
+        d = z;
+        best = c;
+      }
+    }
+    return best;
+  }
+  const GRADE = ['Great spot', 'Good spot', 'Okay spot', 'Weak spot'],
+    sign = r =>
+      `<svg class="ic" viewBox="-28 -28 56 56" style="background:${A.INK[r]}" aria-hidden="true">${r === E.DESERT ? '<circle r="10" fill="#3d2900"/>' : r < E.SEA ? A.ICON[r](A.ON[r]) : ''}</svg>`,
+    chipOf = (r, n) =>
+      `<span class="tc">${sign(r)}<b class="${E.PIP[n] === 5 ? 'r' : ''}">${n || ''}</b><span class="sr">${NAME[r]} ${n || ''}</span></span>`,
+    shut =
+      '<button class="x" data-card="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button>';
+  function look(c) {
+    S.spot = c;
+    S.lit = -1;
+    S.mark = null;
+    light();
+    card();
+  }
+
+  /* ---------- the setup helper: one tile after the other ---------- */
+  let steps = [],
+    awake = null;
+  function plan() {
+    const v = E.view(board),
+      turned = v.turn,
+      l = [],
+      sea = board.sea,
+      at = {};
+    if (sea)
+      l.push({
+        ids: [],
+        t: 'Start with the frame',
+        s: turned
+          ? 'Lay the big frame with a long side on the left.'
+          : 'Build the sea frame. The middle row starts and ends with sea that is printed on it.'
+      });
+    const cells = turned ? v.cells.slice().sort((x, y) => y.Y - x.Y || x.X - y.X) : v.cells;
+    for (const c of cells) {
+      if (c.end) continue;
+      const row = turned ? 4 - c.row : c.row - v.cells[0].row + 1,
+        n = (at[row] = (at[row] || 0) + 1),
+        last = l[l.length - 1],
+        where = `${turned ? 'Column' : 'Row'} ${row}, ${turned ? 'from the top' : 'from the left'}: tile `;
+      if (c.res < E.SEA)
+        l.push({ ids: [c.id], res: c.res, num: c.num, t: NAME[c.res] + (c.num ? ' ' + c.num : ''), s: where + n });
+      else if (last?.blank && last.row === row) {
+        last.blank++;
+        last.s = where.replace('tile', 'tiles') + (n - last.blank + 1) + ' to ' + n;
+        last.t = `${last.blank} ${c.res === E.SEA ? 'sea tiles' : 'spots stay empty'}`;
+      } else
+        l.push({ ids: [], blank: 1, row, res: c.res, t: c.res === E.SEA ? 'Sea' : '1 spot stays empty', s: where + n });
+    }
+    if (sea || !printed(board))
+      l.push({
+        ids: [],
+        t: 'Harbors',
+        s: sea
+          ? 'Lay each one on the edge where the map shows it.'
+          : 'Lay the loose harbor pieces where the map shows them.'
+      });
+    else
+      l.push({
+        ids: [],
+        t: 'The sea frame',
+        s: 'Put it around the tiles and turn it until the harbors match the map.'
+      });
+    if (sea === 'deans')
+      l.push({ ids: [], t: 'The pile', s: 'Mix the other tiles face down. The list in the menu says which ones.' });
+    l.push({ ids: [], t: 'All set', s: 'Have a good game!' });
+    return l;
+  }
+  function guide(to) {
+    if (to < 0 || !board) {
+      S.step = -1;
+      awake?.release?.().catch(() => {});
+      awake = null;
+    } else {
+      if (S.step < 0) {
+        steps = plan();
+        if (S.swap) swapMode(false);
+        if (S.pins) $('pins').onclick();
+        S.lit = -1;
+        S.mark = S.spot = null;
+        navigator.wakeLock?.request('screen').then(
+          w => (S.step >= 0 ? (awake = w) : w.release()),
+          () => {}
+        );
+      }
+      S.step = Math.min(steps.length - 1, to);
+    }
+    light();
+    card();
+  }
+
+  // the little card over the bar: the corner that was tapped, or the next step of the setup
+  function card() {
+    const el = $('card'),
+      m = $('spotmark'),
+      c = S.spot;
+    if (m) m.innerHTML = '';
+    el.hidden = !c && S.step < 0;
+    document.body.classList.toggle('carded', !el.hidden);
+    document.body.classList.toggle('guided', S.step >= 0);
+    $('board').style.transform = '';
+    if (S.step >= 0) {
+      const s = steps[S.step],
+        end = S.step === steps.length - 1;
+      el.innerHTML = `${shut}<div class="ct">${s.res >= 0 && s.res < E.SEA ? `<span class="tc">${sign(s.res)}</span>` : ''}<div><b>${s.t}</b><span>${s.s}</span></div></div><div class="cb"><button class="btn" data-card="prev" ${S.step ? '' : 'disabled'}>Back</button><i class="tr"><i style="width:${(S.step / (steps.length - 1)) * 100}%"></i></i><button class="btn on" data-card="${end ? 'close' : 'next'}">${end ? 'Done' : 'Next'}</button></div>`;
+      return;
+    }
+    if (!c) return;
+    const [x, y] = spot(E.view(board), c.X, c.Y),
+      few = c.dots ? `pays on ${Math.round(c.chance * 100)}% of rolls` : 'never pays';
+    if (m)
+      m.innerHTML = `<circle cx="${r1(x)}" cy="${r1(y)}" r="27" fill="none" stroke="#10262c" stroke-width="17"/><circle cx="${r1(x)}" cy="${r1(y)}" r="27" fill="#ffc233" fill-opacity=".35" stroke="#ffc233" stroke-width="10"/>`;
+    el.innerHTML = `${shut}<div class="ct"><div><b class="g${c.grade}">${GRADE[c.grade]}</b><span>${c.start ? `Number ${c.rank} of ${c.of}` : 'Not for your first settlement'}</span></div><div class="tcs">${c.tiles.map(t => chipOf(t.res, t.num)).join('')}</div></div><p>${c.dots} dot${c.dots === 1 ? '' : 's'}, ${few}${c.harbor === 5 ? '. On a 3:1 harbor' : c.harbor >= 0 ? `. On the 2:1 ${low(c.harbor)} harbor` : ''}</p>`;
+    // a corner under the card: push the map up a little
+    const box = el.getBoundingClientRect(),
+      m2 = $('board').getScreenCTM(),
+      q = m2 && new DOMPoint(x, y).matrixTransform(m2);
+    if (q && q.x > box.left - 20 && q.x < box.right + 20 && q.y > box.top - 24)
+      $('board').style.transform = `translateY(${Math.round(box.top - 24 - q.y)}px)`;
+  }
+  $('card').onclick = e => {
+    const d = e.target.closest('button')?.dataset.card;
+    if (d === 'next' || d === 'prev') {
+      guide(S.step + (d === 'next' ? 1 : -1));
+      $('card')
+        .querySelector(`[data-card="${d}"]:not(:disabled), [data-card="close"].btn, [data-card="next"]`)
+        ?.focus({ preventScroll: true });
+    } else if (d) {
+      if (S.step >= 0) guide(-1);
+      else look(null);
+    }
+  };
+  $('help').onclick = () => {
+    if (!busy) guide(S.step >= 0 ? -1 : 0);
+  };
+
+  /* ---------- boards from a photo ---------- */
+  let thinking = 0;
+  function judge(now) {
+    const me = ++thinking;
+    $('verdict').hidden = !now.p;
+    if (!now.p) return;
+    const v = V.verdict(board, now.p === 2),
+      items = (l, k) =>
+        l
+          .map((x, i) => `<li><button data-v="${k}${i}" ${x.ids.length ? '' : 'disabled'}>${x.t}</button></li>`)
+          .join('');
+    say = v;
+    $('vsum').textContent =
+      `${Math.round(v.total)} out of 100. Boards that were just shuffled get about ${Math.round(E.HIST[board.sea + board.seats].mid)}.${now.p === 1 ? ' The harbors weren’t checked.' : ''}`;
+    $('vbad').innerHTML = items(v.bad, 'b');
+    $('vgood').innerHTML = items(v.good, 'g');
+    $('vbest').innerHTML = v.best
+      .map(
+        (c, i) =>
+          `<button class="btn" data-v="t${i}" aria-label="Number ${i + 1}">${c.tiles.map(t => chipOf(t.res, t.num)).join('')}</button>`
+      )
+      .join('');
+    $('vfix').hidden = true;
+    const it = V.improve(board),
+      go = () => {
+        if (me !== thinking) return;
+        const s = it.next();
+        if (!s.done) return setTimeout(go);
+        better = s.value;
+        if (!better) return;
+        const n = c => (better.nums ? `the ${c.num} on ${low(c.res)}` : `${low(c.res)}${c.num ? ' ' + c.num : ''}`);
+        $('vfixt').innerHTML =
+          `<b>Best quick fix</b>Swap ${n(better.a)} with ${n(better.b)}: ${Math.round(v.total)} becomes ${Math.round(better.total)}`;
+        $('vfix').hidden = false;
+      };
+    setTimeout(go, 300);
+  }
+  let say = null,
+    better = null;
+  $('verdict').onclick = e => {
+    const x = e.target.closest('button'),
+      d = x?.dataset.v;
+    if (x === $('vswap') && better) {
+      push(E.encode(better.board), 0, board.v, S.hist[S.at].p);
+      show(false);
+      return;
+    }
+    if (!d) return;
+    if (d[0] === 't') {
+      look(say.best[+d.slice(1)]);
+      toMap();
+      return;
+    }
+    const it = (d[0] === 'b' ? say.bad : say.good)[+d.slice(1)];
+    if (it.spot) look(it.spot);
+    S.lit = -1;
+    S.mark = it.ids;
+    light();
+    toMap();
+  };
+  let photo = null;
+  $('cam').onclick = () => {
+    photo =
+      photo ||
+      makePhoto({
+        E,
+        A,
+        net: NET,
+        seats: () => S.seats,
+        done(b, checked) {
+          instead();
+          S.crazy = false;
+          push(E.encode(b), 0, undefined, checked ? 2 : 1);
+          show(true);
+          menu(true);
+          $('menu').scrollTop = 0;
+        }
+      });
+    guide(-1);
+    photo.open();
+  };
+
   $('board').onclick = e => {
+    const c = cornerAt(e);
+    if (c) {
+      look(S.spot === c ? null : c);
+      return;
+    }
     const x = e.target.closest('.hx');
+    if (S.step >= 0) return;
+    S.mark = null;
+    if (S.spot) look(null);
     if (x) tapTile(x);
-    else if (S.lit >= 0) {
+    else {
       S.lit = -1;
       light();
     }
@@ -966,6 +1226,8 @@
     if (e.key === 'ArrowRight') step(1);
     if (e.key === 'Escape') {
       if (S.swap) swapMode(false);
+      else if (S.step >= 0) guide(-1);
+      else if (S.spot) look(null);
       else if (isOpen()) {
         menu(false);
         $('gear').focus();
@@ -1085,7 +1347,8 @@
           S.hist.push({
             c,
             t: Number.isFinite(x.t) ? x.t : 0,
-            v: Array.isArray(x.v) ? [stop(x.v[0]), stop(x.v[1])] : undefined
+            v: Array.isArray(x.v) ? [stop(x.v[0]), stop(x.v[1])] : undefined,
+            p: x.p === 1 || x.p === 2 ? x.p : undefined
           });
       } // x.s: older saves kept the player count beside the code
       S.at = Math.min(S.hist.length - 1, Number.isInteger(s.at) && s.at >= 0 ? s.at : S.hist.length - 1);
