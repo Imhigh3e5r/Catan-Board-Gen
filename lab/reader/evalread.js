@@ -1,8 +1,26 @@
 const fs = require('fs'),
   X = require('../../src/scan.js')(require('../../src/reader.json')),
   S = require('../../src/engine.js')().SPEC;
-const src = fs.readFileSync('evalgrid.js', 'utf8');
-const small = eval(src.slice(src.indexOf('(p,max)'), src.indexOf('\nfor(const dir')).replace(/;$/, ''));
+const small = (p, max) => {
+  const k = Math.min(1, max / Math.max(p.width, p.height));
+  if (k === 1) return [p, 1];
+  const w = Math.round(p.width * k),
+    h = Math.round(p.height * k),
+    d = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      for (let c = 0; c < 4; c++) {
+        let s = 0,
+          n = 0;
+        for (let b = Math.floor(y / k); b < Math.min(p.height, Math.floor((y + 1) / k)); b++)
+          for (let a = Math.floor(x / k); a < Math.min(p.width, Math.floor((x + 1) / k)); a++) {
+            s += p.data[(b * p.width + a) * 4 + c];
+            n++;
+          }
+        d[(y * w + x) * 4 + c] = s / n;
+      }
+  return [{ data: d, width: w, height: h }, k];
+};
 // the network against the test tokens
 if (process.argv[2] === 'net') {
   const d = fs.readFileSync('test.bin');
