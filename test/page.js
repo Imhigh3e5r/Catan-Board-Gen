@@ -144,8 +144,11 @@ const E = require('../src/engine.js')(),
       );
       ok(v === 'center' ? d === 9 : v === 'coast' ? ![4, 5, 8, 9, 10, 13, 14].includes(d) : true, 'desert ' + v);
     }
-    await tap('#harbors [data-v="printed"]');
-    await ready();
+    ok(
+      (await page.getAttribute('#harbors [data-v="printed"]', 'aria-pressed')) === 'true' &&
+        (await page.textContent('#rows')).includes('until its harbors match'),
+      'the sea frame stays as printed by default'
+    );
     ok(!(await page.locator('#checks .bad').count()), 'printed harbors, no false warning');
     await tap('#harbors [data-v="shuffled"]');
     await ready();
@@ -285,6 +288,59 @@ const E = require('../src/engine.js')(),
     );
 
     // Seafarers
+    await tap('#boat');
+    await ready();
+    await tap('#map [data-v="deans"]');
+    await ready();
+    ok(
+      (await tiles()) === 26 &&
+        (await page.locator('#board use[href="#turn8"]').count()) === 37 &&
+        (await page.getAttribute('#seats [data-v="6"]', 'aria-pressed')) === 'true' &&
+        (await page.isDisabled('#seats [data-v="4"]')) &&
+        !(await page.locator('#checks .bad').count()),
+      'Deans Way from 4 players: goes to 6, 26 tiles and 37 face down, score ' + (await page.textContent('#total'))
+    );
+    const where = await page.evaluate(() => {
+      const mid = l => l.map(x => x.getBoundingClientRect()).map(r => [r.left + r.width / 2, r.top + r.height / 2]),
+        all = [...document.querySelectorAll('#board .hx')],
+        gold = mid(all.filter(x => +x.dataset.h >= 100)),
+        land = mid(all.filter(x => +x.dataset.h < 100));
+      return (
+        gold[0][0] > Math.max(...land.map(p => p[0])) &&
+        Math.abs(gold[0][0] - gold[1][0]) < 2 &&
+        gold[0][1] < gold[1][1]
+      );
+    });
+    ok(where, 'the island is on the left, the gold top right and bottom right');
+    ok(
+      (await page.textContent('#rows')).includes('Mix these 37 face down') &&
+        (await page.textContent('#howto')).includes('column'),
+      'setup by columns, and what goes into the pile'
+    );
+    const way = await code(),
+      mate = await browser.newPage();
+    await mate.goto(site + way);
+    await mate.waitForFunction(() => document.body.classList.contains('ready'));
+    ok(
+      (await mate.evaluate(() => document.getElementById('board').innerHTML)) ===
+        (await page.evaluate(() => document.getElementById('board').innerHTML)),
+      'a link to Deans Way shows the same map ' + way
+    );
+    await mate.close();
+    await tap('#swap');
+    await page.locator('#board [data-h="100"]').click();
+    await page.locator('#board [data-h="0"]').click();
+    ok(
+      (await code()) === way && (await page.textContent('#tip')).startsWith('The gold stays'),
+      'the gold cannot be swapped onto the island'
+    );
+    await page.keyboard.press('Escape');
+    await tap('#map [data-v="shores"]');
+    await ready();
+    await tap('#seats [data-v="4"]');
+    await ready();
+    await tap('#boat');
+    await ready();
     const plain = await code(),
       boat = () => page.getAttribute('#boat', 'aria-pressed'),
       water = () => page.locator('#board use[href="#tile7"]').count(),

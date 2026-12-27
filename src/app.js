@@ -2,7 +2,7 @@
   const E = makeSea(makeEngine()),
     A = makeArt(DIG),
     $ = id => document.getElementById(id);
-  const NAME = ['Wood', 'Brick', 'Sheep', 'Wheat', 'Ore', 'Desert', 'Gold', 'Sea'],
+  const NAME = ['Wood', 'Brick', 'Sheep', 'Wheat', 'Ore', 'Desert', 'Gold', 'Sea', 'Face down'],
     low = r => NAME[r].toLowerCase(),
     KEY = 'catan-board-generator',
     NB = '\u00a0';
@@ -25,6 +25,8 @@
   const MAPS = {
     shores:
       'Everyone starts on the big island. Your first settlement on each small island is worth 2 extra points, and 14 points win.',
+    deans:
+      'Everyone starts on the left. There is gold in both right corners, and everything on the way there is face down until a ship explores it. For 5 or 6 players.',
     world:
       'Random islands, start on one or two of them. Every new island you settle is worth 1 extra point, and 12 points win.'
   };
@@ -41,10 +43,10 @@
   const site = !window.claude; // true on the website, false when the same page runs as an artifact inside Claude
   const S = {
     seats: 4,
-    sea: '', // Seafarers map: shores or world, empty without Seafarers
+    sea: '', // Seafarers map: shores, world or deans, empty without Seafarers
     map: 'shores', // the one the boat button turns on
     desert: 'any',
-    harbors: 'shuffled',
+    harbors: 'printed', // the sea frame as it comes in the box
     tiles: 0,
     dots: 0,
     crazy: false,
@@ -153,9 +155,15 @@
   /* ---------- drawing the map ---------- */
   const U = 173.205, // width of a tile
     r1 = x => Math.round(x * 10) / 10,
-    spot = (v, X, Y) => [((X - v.mx) / 2) * U, (Y - v.my) * 50],
+    spot = (v, X, Y) => {
+      const x = ((X - v.mx) / 2) * U,
+        y = (Y - v.my) * 50;
+      return v.turn ? [-y, x] : [x, y];
+    },
     corner = (v, i) => spot(v, v.g.verts[i].X + v.dx, v.g.verts[i].Y + v.dy);
   const DEFS = `<defs><clipPath id="hexclip"><path d="${A.HEX}"/></clipPath>${A.TILE.map((t, i) => `<g id="tile${i}" clip-path="url(#hexclip)">${t}</g>`).join('')}<path id="tile7" d="${A.HEX}" transform="scale(.955)" fill="#fff" fill-opacity=".08" stroke="#fff" stroke-opacity=".3" stroke-width="2.500"/></defs>`;
+  // for a map that is turned a quarter: the outline turns, the pictures stay upright. The last one is a tile nobody has flipped yet
+  const TURNED = `<defs><clipPath id="hexturn"><path d="${A.HEX}" transform="rotate(90)"/></clipPath>${A.TILE.map((t, i) => `<g id="turn${i}" clip-path="url(#hexturn)"><g transform="scale(1.17)">${t}</g></g>`).join('')}<g id="turn8"><path d="${A.HEX}" transform="rotate(90) scale(.95)" fill="#08262d" fill-opacity=".34" stroke="#fff" stroke-opacity=".34" stroke-width="2.500"/><path d="M-17-15a17 17 0 1 1 26 14.500q-9 5.500-9 15.500" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="8" stroke-linecap="round"/><circle cy="31" r="5.500" fill="#fff" fill-opacity=".5"/></g></defs>`;
   const BOX = { base: [-497, -478, 1033, 956], big: [-592, -628, 1216, 1256] };
   // where a harbor sign goes: in the sea, right in front of its two corners
   function signAt(v, s) {
@@ -176,8 +184,9 @@
     v.cells.forEach(c => {
       if (c.end && b.out) return;
       const [X, Y] = spot(v, c.X, c.Y);
-      x.push(X - U / 2 - 34, X + U / 2 + 34); // room for the beach
-      y.push(Y - 134, Y + 134);
+      const [w, h] = v.turn ? [100, U / 2] : [U / 2, 100];
+      x.push(X - w - 34, X + w + 34); // room for the beach
+      y.push(Y - h - 34, Y + h + 34);
     });
     for (const s of v.g.spots) {
       const { cx, cy } = signAt(v, s);
@@ -222,16 +231,18 @@
         const [x, y] = spot(v, c.X, c.Y);
         return `transform="translate(${r1(x)} ${r1(y)})"`;
       },
-      tiles = v.cells.filter(c => c.res !== E.SEA),
-      water = b.sea ? v.cells.filter(c => c.res === E.SEA && !(c.end && b.out)) : [],
+      kind = v.turn ? 'turn' : 'tile',
+      hex = v.turn ? `d="${A.HEX}" transform="rotate(90)"` : `d="${A.HEX}"`,
+      tiles = v.cells.filter(c => c.res < E.SEA),
+      water = b.sea ? v.cells.filter(c => c.res >= E.SEA && !(c.end && b.out)) : [],
       shallow = b.sea
         ? ring(62, '#fff', 0.26)
         : ring(168, '#fff', 0.07) + ring(112, '#fff', 0.1) + ring(62, '#fff', 0.34),
       delay = c => Math.round(Math.hypot(...spot(v, c.X, c.Y)) * 0.55);
-    return `${DEFS}${water.map(c => `<use href="#tile7" ${at(c)}${c.end ? ' opacity=".45"' : ''}/>`).join('')}<g>${shallow}</g>${ring(30, '#f4dfac')}${v.g.spots.map((s, i) => harborSign(v, s, b.harb[i], live)).join('')}${tiles
+    return `${v.turn ? TURNED : DEFS}${water.map(c => `<use href="#${kind + c.res}" ${at(c)}${c.end ? ' opacity=".45"' : ''}/>`).join('')}<g>${shallow}</g>${ring(30, '#f4dfac')}${v.g.spots.map((s, i) => harborSign(v, s, b.harb[i], live)).join('')}${tiles
       .map(
         c =>
-          `<g class="hx" data-h="${c.id}" data-r="${c.res}" ${at(c)}><g class="tile" style="--d:${delay(c)}"><use href="#tile${c.res}"/>${c.num ? A.token(c.num, E.PIP[c.num]) : ''}${live ? `<g class="ring" fill="none"><path d="${A.HEX}" stroke="#fff" stroke-width="20"/><path class="in" d="${A.HEX}" stroke-width="11"/></g>` : ''}</g></g>`
+          `<g class="hx" data-h="${c.id}" data-r="${c.res}" ${at(c)}><g class="tile" style="--d:${delay(c)}"><use href="#${kind + c.res}"/>${c.num ? A.token(c.num, E.PIP[c.num]) : ''}${live ? `<g class="ring" fill="none"><path ${hex} stroke="#fff" stroke-width="20"/><path class="in" ${hex} stroke-width="11"/></g>` : ''}</g></g>`
       )
       .join('')}<g class="pins" id="pinlayer"></g>`;
   }
@@ -310,6 +321,8 @@
     $('mh').textContent = gap > 1 ? 'Market' : 'Even market';
     $('of').textContent = tested ? `${doom ? 'worst' : 'best'} of ${fmt(tested)} tested` : 'out of 100';
     $('far').hidden = !b.out;
+    $('far').textContent =
+      ` Outlined numbers are ${b.sea === 'deans' ? 'in the two far corners' : 'on the small islands'}.`;
     const token = (n, k) =>
       `<span class="${k}${E.PIP[n] === 5 ? ' r' : ''}" style="flex:${E.PIP[n]} 1 0"><i>${n}</i></span>`;
     $('market').innerHTML = five
@@ -384,36 +397,57 @@
     const rows = [];
     for (const c of v.cells) {
       if (c.end) continue;
-      const row = (rows[c.row + 3] = rows[c.row + 3] || []),
-        last = row[row.length - 1];
-      if (c.res === E.SEA && last?.sea) last.sea++;
-      else row.push(c.res === E.SEA ? { sea: 1 } : { t: NAME[c.res] + (c.num ? NB + c.num : '') });
+      const at = v.turn ? 3 - c.row : c.row + 3, // turned: the bottom row is the first column
+        row = (rows[at] = rows[at] || []),
+        last = row[row.length - 1],
+        blank = c.res >= E.SEA;
+      if (blank && last?.blank) last.blank++;
+      else row.push(blank ? { blank: 1, n: low(c.res) } : { t: NAME[c.res] + (c.num ? NB + c.num : '') });
     }
-    const list = rows.filter(Boolean).map(l => l.map(x => x.t || (x.sea > 1 ? x.sea + NB + 'sea' : 'Sea')).join(', ')),
+    const list = rows
+        .filter(Boolean)
+        .map(l => l.map(x => x.t || (x.n === 'sea' && x.blank < 2 ? 'Sea' : x.blank + NB + x.n)).join(', ')),
       big = b.seats > 4,
-      first = g.spots.findIndex(s => s.hex === 0), // the top left harbor. Without one there, it is the last on the way round (-1)
+      deans = b.sea === 'deans',
+      pile = deans && E.pile(b.out.num),
+      corner = s => signAt(v, s).cx + signAt(v, s).cy,
+      first = deans
+        ? g.spots.indexOf(g.spots.reduce((x, y) => (corner(y) < corner(x) ? y : x)))
+        : g.spots.findIndex(s => s.hex === 0), // the top left harbor. Without one there, it is the last on the way round (-1)
       round = g.spots
         .map((_, i) => b.harb[(first + i + g.spots.length) % g.spots.length])
         .map(t => (t === 5 ? '3:1' : low(t)))
         .join(', '),
       tip = t => `<li class="tipline">${t}</li>`;
+    $('howto').textContent = `Set it up ${deans ? 'column by column' : 'row by row'}`;
     $('rows').innerHTML =
       (b.sea
         ? tip(
             (big ? 'Needs Catan, Seafarers and the 5-6 player extension of both.' : 'Needs Catan and Seafarers.') +
-              ' Row 4 starts and ends with sea that is printed on the frame, so only lay the tiles in between.'
+              (deans
+                ? ' Lay the frame with a long side on the left. Columns go from left to right, each one from top to bottom. The middle one starts and ends with sea that is printed on the frame.'
+                : ' Row 4 starts and ends with sea that is printed on the frame, so only lay the tiles in between.')
           )
         : big
           ? tip('Needs the 5-6 player extension. Use all 30 tiles, and only the 28 number tokens from the extension.')
           : '') +
-      list.map((l, i) => `<li><b>Row ${i + 1}</b><span>${l}</span></li>`).join('') +
+      list.map((l, i) => `<li><b>${deans ? 'Column' : 'Row'} ${i + 1}</b><span>${l}</span></li>`).join('') +
+      (deans
+        ? `<li><b>Pile</b><span>Mix these ${pile.tiles.reduce((x, y) => x + y)} face down: ${pile.tiles
+            .map((n, r) => n && `${n}${NB}${low(r)}`)
+            .filter(Boolean)
+            .join(', ')}</span></li><li><b>Its numbers</b><span>${pile.nums.join(', ')}</span></li>`
+        : '') +
       `<li><b>Harbors</b><span>${b.sea === 'world' ? 'Put each one on the edge where the map shows it.' : `${round}. That is clockwise from the top left${b.sea ? ' of the big island' : ''}.`}</span></li>` +
       (b.sea
         ? ''
         : tip(
             `Join the frame by its numbers${big ? ', with joint 1-1 at the top right' : ''}. ${own ? 'Turn it until its harbors match the map.' : 'Turn it until its harbor spots match the map, then lay the loose harbor pieces on top. No loose pieces? Pick As printed on frame.'}`
           ));
-    $('board').setAttribute('aria-label', 'Board map. ' + list.map((l, i) => `Row ${i + 1}: ${l}.`).join(' '));
+    $('board').setAttribute(
+      'aria-label',
+      'Board map. ' + list.map((l, i) => `${deans ? 'Column' : 'Row'} ${i + 1}: ${l}.`).join(' ')
+    );
     $('back').disabled = S.at <= 0;
     $('fwd').disabled = S.at >= S.hist.length - 1;
     $('starts').hidden = !S.pins;
@@ -426,6 +460,7 @@
     for (const k of ['seats', 'desert', 'harbors'])
       for (const x of $(k).children) x.setAttribute('aria-pressed', String(S[k]) === x.dataset.v);
     for (const x of $('map').children) x.setAttribute('aria-pressed', S.sea === x.dataset.v);
+    for (const x of $('seats').children) x.disabled = S.sea === 'deans' && +x.dataset.v < 5; // that setup needs the big frame
     $('boat').setAttribute('aria-pressed', !!S.sea);
     $('voy').hidden = !S.sea;
     $('mapsay').textContent = MAPS[S.sea] || '';
@@ -492,6 +527,8 @@
           'Three or four islands, none of them a single tile, all about equally worth the trip. No 6 or 8 on gold, and nothing matching touches.'
       },
       first = {
+        deans:
+          'The island on the left is made exactly like a normal board: numbers are dealt out evenly, then the search tries thousands of layouts. Both gold corners pay the same and are equally far away. What is in the pile is up to luck.',
         '': 'Numbers are dealt out evenly first. Then the search tries thousands of layouts and keeps the best one.',
         shores:
           'The big island is made exactly like a normal board: numbers are dealt out evenly, then the search tries thousands of layouts. The small islands are picked to go with it, so the resources stay even when you add them up.',
@@ -507,7 +544,7 @@
       ${
         sea
           ? '<p><strong>Does it play better?</strong> The bots that tested normal boards cannot sail, so Seafarers maps are only checked by the formula.</p>'
-          : `<p><strong>Does it play better?</strong> Bots played ${fmt(BOTS.games)} full games to find out, with both sliders left. Here are the ${seats}-player results. Shorter is fairer.</p>
+          : `<p><strong>Does it play better?</strong> Bots played ${fmt(BOTS.games)} full games to find out, with both sliders left and shuffled harbors. Here are the ${seats}-player results. Shorter is fairer.</p>
       ${[
         ['Games where one resource paid under half the average', bot.dry, '%'],
         ['Extra wins for the best seat over the worst, per 100 games', bot.seat, '']
@@ -612,6 +649,7 @@
     S.pick = -1;
   }
   const state = () => ({
+    v: 2, // since 2 the harbors stay as printed unless someone picks Shuffled
     seats: S.seats,
     sea: S.sea,
     map: S.map,
@@ -771,6 +809,7 @@
     // Seafarers on (which map) or off
     S.sea = to;
     if (to) S.map = to;
+    if (to === 'deans' && S.seats < 5) S.seats = 6;
     marks();
     if (busy) {
       again = true;
@@ -816,7 +855,10 @@
     if (a < E.ISLE !== h < E.ISLE) {
       S.pick = h;
       light();
-      $('tip').textContent = 'The small islands have their own tiles. Pick another one there, or two on the big island';
+      $('tip').textContent =
+        board.sea === 'deans'
+          ? 'The gold stays in the corners. Pick two tiles on the big island'
+          : 'The small islands have their own tiles. Pick another one there, or two on the big island';
       return;
     }
     const swap = (l, m) => {
@@ -1030,8 +1072,9 @@
       if ([3, 4, 5, 6].includes(s.seats)) S.seats = s.seats;
       if (s.sea in MAPS) S.sea = s.sea;
       if (s.map in MAPS) S.map = s.map;
+      if (S.sea === 'deans' && S.seats < 5) S.seats = 6;
       if (['any', 'center', 'coast'].includes(s.desert)) S.desert = s.desert;
-      if (['shuffled', 'printed'].includes(s.harbors)) S.harbors = s.harbors;
+      if (s.v === 2 && ['shuffled', 'printed'].includes(s.harbors)) S.harbors = s.harbors;
       const stop = x => (Number.isInteger(x) && x >= 0 && x <= E.STOPS ? x : 0);
       S.tiles = stop(s.tiles);
       S.dots = stop(s.dots);

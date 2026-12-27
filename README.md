@@ -22,6 +22,10 @@ The score goes from 0 to 100. A plain random shuffle gets about 49, and the luck
 
 Some things are never allowed: matching tiles touching, a 6 or 8 touching another, matching numbers touching, a 2 next to a 12, a spot above 11 dots, or a spot where all three tiles are weak.
 
+## The sea frame
+
+Harbors stay where the frame has them, so nothing goes on top of it. Pick Shuffled in the menu to lay the loose harbor pieces as well. Seafarers has its own frame, so its harbors are always laid.
+
 ## Easy, Medium, Hard and the two sliders
 
 Easy, Medium and Hard on top of the page put both sliders all the way left, in the middle, or all the way right. The sliders themselves are in the menu behind the gear, with everything else.
@@ -37,10 +41,11 @@ These numbers are for 3 and 4 players. The bigger map for 5 and 6 goes up to 23 
 
 ## Seafarers
 
-The boat button adds the Seafarers expansion: for 3 and 4 players with the Seafarers box, for 5 and 6 with its extension. The frame, the shape of the maps and the exact tiles, numbers and harbors come from the official rulebooks. The menu has two maps:
+The boat button adds the Seafarers expansion: for 3 and 4 players with the Seafarers box, for 5 and 6 with its extension. The frame, the shape of the maps and the exact tiles, numbers and harbors come from the official rulebooks. The menu has three maps:
 
 - **New Shores.** Everyone starts on the big island, which is made with the formula above. The small islands are picked to go with it: three or four of them, never a single tile, all about equally worth the trip, and never a 6 or 8 on gold. They are 20% of the score.
 - **New World.** Every board has different islands. The land is laid out first: 3 or 4 islands, or 4 to 6 on the big map, with open sea between them and enough good spots inland. Harbors are spread along all the coasts, then the same formula fills in tiles and numbers.
+- **Deans Way.** A house setup for 5 and 6 players. The starting island takes up the long left side in columns of 8, 7, 6 and 3 tiles, made with the formula above. There is gold in both right corners, equally good and equally far away. The 37 spots in between are face down: the setup list says which tiles and numbers go into the pile, and ships flip them as they explore.
 
 Easy, Medium, Hard, the sliders and crazy mode work there too. Random setups score 47 to 50 on these maps, just like on normal ones.
 
@@ -50,7 +55,7 @@ The same formula upside down: the search keeps the worst board it can find. Matc
 
 ## Does it play better?
 
-Bots played 1,110,000 full games to find out, with both sliders on the left. They cannot sail, so this is about boards without Seafarers. "Dried up" means that one resource paid less than half of the average resource. "Seat luck" is how many more games out of 100 the best seat wins than the worst one.
+Bots played 1,110,000 full games to find out, with both sliders on the left and shuffled harbors. They cannot sail, so this is about boards without Seafarers. "Dried up" means that one resource paid less than half of the average resource. "Seat luck" is how many more games out of 100 the best seat wins than the worst one.
 
 | Players | Dried up: random | Dried up: only 6s and 8s apart | Dried up: this generator | Seat luck: random | Seat luck: only 6s and 8s apart | Seat luck: this generator |
 |---|---|---|---|---|---|---|

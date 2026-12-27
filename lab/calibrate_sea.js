@@ -1,6 +1,6 @@
 /* The score for Seafarers maps. Same idea as calibrate.js: random setups say what is typical, tuned boards what is possible.
    node calibrate_sea.js sample KIND N   measures N random setups (KIND: shores3, world6, ...) into lab/cache
-   node calibrate_sea.js fit [passes] [boards]   writes the scales into src/engine.js and src/sea.js */
+   node calibrate_sea.js fit [passes] [boards] [map]   writes the scales into src/engine.js and src/sea.js */
 const fs = require('fs'),
   P = require('path'),
   ENGINE = P.join(__dirname, '../src/engine.js'),
@@ -11,7 +11,9 @@ const W = JSON.parse(fs.readFileSync(P.join(__dirname, 'weights.json'), 'utf8'))
   WI = { clump: 0.15, shape: 0.2, hot: 0.2, pull: 0.25, gap: 0.2 }, // the small islands of New Shores
   keys = Object.values(W).flatMap(o => Object.keys(o)),
   ikeys = Object.keys(WI),
-  KINDS = ['shores', 'world'].flatMap(sea => [3, 4, 5, 6].map(seats => ({ id: sea + seats, sea, seats }))),
+  KINDS = ['shores', 'world']
+    .flatMap(sea => [3, 4, 5, 6].map(seats => ({ id: sea + seats, sea, seats })))
+    .concat([5, 6].map(seats => ({ id: 'deans' + seats, sea: 'deans', seats }))),
   r4 = x => +x.toPrecision(4),
   q = (a, p) => {
     const s = Float64Array.from(a).sort();
@@ -40,7 +42,7 @@ if (job === 'sample') {
     g = b.g;
     const o = X.evaluate(b).raw;
     for (const k of keys) A[k][i] = o[k];
-    if (b.out) {
+    if (K.sea === 'shores') {
       const l = X.isles(b.seats, b.out.res, b.out.num, X.income(b));
       for (const k of ikeys) A['isle_' + k][i] = l[k];
     }
@@ -50,7 +52,8 @@ if (job === 'sample') {
 }
 if (job === 'fit') {
   const PASS = +rest[0] || 2,
-    NB = +rest[1] || 40;
+    NB = +rest[1] || 40,
+    USE = KINDS.filter(k => !rest[2] || k.sea === rest[2]);
   const read = (id, k) => {
     const b = fs.readFileSync(P.join(CACHE, `sea-${id}-${k}.f32`));
     return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
@@ -61,8 +64,8 @@ if (job === 'fit') {
     small = structuredClone(X.ISLES),
     zero = ['stack', 'clump', 'red', 'same', 'over', 'own', 'side'],
     raw = {};
-  const name = K => ({ shores: 'i', world: 'w' })[K.sea] + K.seats;
-  for (const K of KINDS) {
+  const name = K => ({ shores: 'i', world: 'w', deans: 'd' })[K.sea] + K.seats;
+  for (const K of USE) {
     raw[K.id] = Object.fromEntries(keys.map(k => [k, read(K.id, k)]));
     if (K.id === 'shores4') continue; // plays on the normal island
     scale[name(K)] = Object.fromEntries(
@@ -82,7 +85,7 @@ if (job === 'fit') {
       })
     );
   }
-  for (const s of [3, 4, 6]) {
+  for (const s of rest[2] && rest[2] !== 'shores' ? [] : [3, 4, 6]) {
     const A = Object.fromEntries(ikeys.map(k => [k, read('shores' + s, 'isle_' + k)]));
     small[s] = Object.fromEntries(
       ikeys.map(k => [k, [k === 'gap' ? 1 : 0, r4(Math.max(q(A[k], 0.5), k === 'pull' ? 0.05 : 1)), WI[k]]])
@@ -100,7 +103,7 @@ if (job === 'fit') {
   };
   save();
   for (let pass = 0; pass < PASS; pass++) {
-    for (const K of KINDS) {
+    for (const K of USE) {
       if (K.id === 'shores4') continue;
       const C = Object.fromEntries(keys.map(k => [k, []])),
         Z = scale[name(K)];
@@ -114,7 +117,7 @@ if (job === 'fit') {
     }
     save();
   }
-  for (const K of KINDS) {
+  for (const K of USE) {
     const Z = X.scaleOf(X.modeOf(K.sea, K.seats), K.seats),
       A = raw[K.id],
       N = A.clump.length,

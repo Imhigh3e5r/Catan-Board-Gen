@@ -1,6 +1,7 @@
 /* Seafarers, and one set of functions for every kind of board. Pure functions, no DOM.
    New Shores: a big island where everyone starts, made with the normal formula, and small islands to sail to.
-   New World: all the islands are different every time. The land is laid out first, then the same formula fills it. */
+   New World: all the islands are different every time. The land is laid out first, then the same formula fills it.
+   Deans Way: a house setup. One island along a long side of the frame, gold in the two far corners, the rest face down. */
 function makeSea(E) {
   'use strict';
   const { DIRS, SPEC, G, PIP, DESERT, GOLD, SEA, shuffle } = E;
@@ -77,6 +78,38 @@ function makeSea(E) {
     C.nb = C.spots.map(c => F.nb[c].filter(j => at.has(j)).map(j => at.get(j)));
     C.corners = F.corners.map(l => l.filter(c => at.has(c)).map(c => at.get(c))).filter(l => l.length);
   }
+  /* ---------- Deans Way ----------
+     The frame holds 63 tiles: 24 on the starting island, gold in both far corners and a face down pile of 37.
+     BOX and TOKENS: all of it together, the same tiles and numbers as New World for 5-6. DOWN: a spot that nobody has explored. */
+  const DOWN = 8,
+    BOX = [7, 7, 7, 7, 7, 3, 4, 21],
+    TOKENS = SPEC.world6.nums,
+    FACES = [2, 3, 4, 5, 6, 8, 9, 10, 11, 12],
+    DEANS = { wide: 11, mode: 'deans', shift: [0, 0] };
+  DEANS.main = G.deans.hexes.map(h => frame(11).id.get([h.q, h.r].join()));
+  DEANS.spots = ['-2,-3', '5,-3'].map(k => frame(11).id.get(k));
+  // what goes into the pile: tiles by kind, and the number tokens, or null when the gold uses a token that is not there
+  function pile(gold) {
+    const nums = TOKENS.slice();
+    for (const n of [...SPEC.deans.nums, ...gold]) {
+      const i = nums.indexOf(n);
+      if (i < 0) return null;
+      nums.splice(i, 1);
+    }
+    return { tiles: BOX.map((c, r) => c - (SPEC.deans.tiles[r] || 0) - (r === GOLD ? 2 : 0)), nums };
+  }
+  // numbers for the two gold fields: equally good, less so with the dot slider up. Only crazy mode gives one a 6 or 8
+  function corners(R, dots = 0, crazy) {
+    if (crazy) return shuffle([R() < 0.5 ? 6 : 8, R() < 0.5 ? 2 : 12], R);
+    const list = [];
+    for (const a of FACES)
+      for (const b of FACES)
+        if (a !== b && PIP[a] < 5 && PIP[b] < 5 && Math.abs(PIP[a] - PIP[b]) <= dots / 3 && (dots || PIP[a] > 1))
+          list.push([a, b]);
+    return list[(R() * list.length) | 0];
+  }
+  const golden = nums => ({ res: Uint8Array.of(GOLD, GOLD), num: Uint8Array.from(nums) });
+
   // how good a set of small islands is. dots: what the big island pays, per resource
   function isles(seats, res, num, dots) {
     const C = SHORES[seats],
@@ -381,13 +414,21 @@ function makeSea(E) {
   }
 
   /* ---------- every kind of board ----------
-     sea: '' for a normal board, 'shores' or 'world'. mode, res, num and harb describe the island where everyone starts,
-     out the small islands of New Shores, g the islands of New World. */
+     sea: '' for a normal board, 'shores', 'world' or 'deans'. mode, res, num and harb describe the island where everyone starts,
+     out the small islands of New Shores or the two gold fields of Deans Way, g the islands of New World. */
   const modeOf = (sea, seats) =>
-    sea === 'world' ? worldOf(seats).mode : sea ? SHORES[seats].mode : seats < 5 ? 'base' : 'big';
+    sea === 'deans'
+      ? 'deans'
+      : sea === 'world'
+        ? worldOf(seats).mode
+        : sea
+          ? SHORES[seats].mode
+          : seats < 5
+            ? 'base'
+            : 'big';
   function evaluate(b) {
     const e = E.evaluate(b.mode, b, b.seats);
-    if (!b.out) return e;
+    if (b.sea !== 'shores') return e;
     e.isles = isles(b.seats, b.out.res, b.out.num, income(b));
     e.part.isles = isleGrade(b.seats, e.isles);
     e.total = (1 - SHARE) * e.total + SHARE * e.part.isles;
@@ -405,6 +446,7 @@ function makeSea(E) {
     const { board, tested } = yield* E.hunt(mode, set, seed, level);
     Object.assign(board, { sea, seats });
     if (sea === 'shores') board.out = settle(board, opt, E.rng(seed ^ 0x5ea));
+    if (sea === 'deans') board.out = golden(corners(E.rng(seed ^ 0x5ea), opt.dots, opt.crazy));
     return { board, tested };
   }
   function generate(opt, seed, level) {
@@ -426,6 +468,7 @@ function makeSea(E) {
         res = Uint8Array.from(shuffle(bagOf(C.tiles), R));
       b.out = { res, num: Uint8Array.from(res, r => (r === SEA ? 0 : nums.pop())) };
     }
+    if (sea === 'deans') b.out = golden(shuffle(pile([]).nums, R).slice(0, 2));
     if (sea === 'world') {
       const N = frame(worldOf(seats).wide).cells.length,
         on = Uint8Array.from({ length: N }, (_, i) => +(i < b.res.length));
@@ -435,7 +478,8 @@ function makeSea(E) {
   }
 
   /* ---------- codes: the first letter says which map, then the whole board and a check letter ---------- */
-  const KINDS = ['shores', 'world'],
+  const EXTRA = { shores: 1, world: 32, deans: 100 }, // room for one more number: the harbor places, or the two gold numbers
+    KINDS = Object.keys(EXTRA),
     { ways, rank, unrank, tally, checkOf, ABC } = E;
   function counts(sea, seats) {
     const S = SPEC[modeOf(sea, seats)],
@@ -445,6 +489,7 @@ function makeSea(E) {
       const C = SHORES[seats];
       return [S.tiles, nums, harb, C.tiles, tally(C.nums, 13)];
     }
+    if (sea === 'deans') return [S.tiles, nums, harb];
     const N = frame(worldOf(seats).wide).cells.length,
       t = Array.from({ length: 8 }, (_, i) => S.tiles[i] || 0);
     t[SEA] = N - sum(t);
@@ -468,15 +513,18 @@ function makeSea(E) {
     const all = counts(b.sea, b.seats),
       nums = l => [...l].filter(x => x);
     let list, n;
-    if (b.sea === 'shores') list = [[...b.res], nums(b.num), [...b.harb], [...b.out.res], nums(b.out.num)];
+    if (b.out)
+      list = [[...b.res], nums(b.num), [...b.harb], ...(b.sea === 'shores' ? [[...b.out.res], nums(b.out.num)] : [])];
     else {
       let j = 0;
       list = [[...b.g.on].map(x => (x ? b.res[j++] : SEA)), nums(b.num), [...b.harb]];
     }
-    n = b.sea === 'world' ? BigInt(b.g.k) : 0n;
+    n = BigInt(
+      b.sea === 'world' ? b.g.k : b.sea === 'deans' ? FACES.indexOf(b.out.num[0]) * 10 + FACES.indexOf(b.out.num[1]) : 0
+    );
     list.forEach((l, i) => (n = n * ways(all[i]) + rank(l, all[i])));
     const d = [],
-      len = digits(all, b.sea === 'world' ? 32 : 1);
+      len = digits(all, EXTRA[b.sea]);
     for (let i = 0; i < len; i++) {
       d.unshift(Number(n % 32n));
       n /= 32n;
@@ -495,11 +543,11 @@ function makeSea(E) {
       d = [...s].map(ch => ABC.indexOf(ch)),
       sea = KINDS[(d[0] - 10) >> 2],
       seats = 3 + ((d[0] - 10) & 3);
-    if (d.includes(-1) || !(d[0] >= 10) || !sea) return null;
+    if (d.includes(-1) || !(d[0] >= 10) || !sea || (sea === 'deans' && seats < 5)) return null;
     const all = counts(sea, seats),
       code = chunks(d),
       check = d.pop();
-    if (d.length !== 1 + digits(all, sea === 'world' ? 32 : 1) || checkOf(d) !== check) return null;
+    if (d.length !== 1 + digits(all, EXTRA[sea]) || checkOf(d) !== check) return null;
     let n = 0n;
     for (const x of d.slice(1)) n = n * 32n + BigInt(x);
     const list = [];
@@ -508,7 +556,8 @@ function makeSea(E) {
       list[i] = [n % w, all[i]];
       n /= w;
     }
-    if (n >= (sea === 'world' ? 32n : 1n)) return null;
+    if (n >= BigInt(EXTRA[sea]) || (sea === 'deans' && !pile([FACES[(Number(n) / 10) | 0], FACES[Number(n) % 10]])))
+      return null;
     return { sea, seats, list, k: Number(n), code };
   }
   function decode(text) {
@@ -524,7 +573,10 @@ function makeSea(E) {
         return Uint8Array.from(res, r => (r === DESERT || r === SEA ? 0 : nums[j++]));
       },
       b = { sea, seats, mode: modeOf(sea, seats), harb: Uint8Array.from(list[2]) };
-    if (sea === 'shores') {
+    if (sea === 'deans') {
+      b.res = Uint8Array.from(list[0]);
+      b.out = golden([FACES[(k / 10) | 0], FACES[k % 10]]);
+    } else if (sea === 'shores') {
       b.res = Uint8Array.from(list[0]);
       b.out = { res: Uint8Array.from(list[3]), num: put(list[3], list[4]) };
     } else {
@@ -557,9 +609,9 @@ function makeSea(E) {
       tile = ([q, r], res, num, id) => ({ X: 2 * q + r, Y: 3 * r, row: r, res, num, id });
     if (!b.sea) v.cells = g.hexes.map((h, i) => tile([h.q, h.r], b.res[i], b.num[i], i));
     else {
-      const C = b.sea === 'world' ? worldOf(b.seats) : SHORES[b.seats],
+      const C = b.sea === 'world' ? worldOf(b.seats) : b.sea === 'deans' ? DEANS : SHORES[b.seats],
         F = frame(C.wide),
-        cells = F.cells.map(c => tile(c, SEA, 0, -1)),
+        cells = F.cells.map(c => tile(c, b.sea === 'deans' ? DOWN : SEA, 0, -1)),
         put = (c, res, num, id) => Object.assign(cells[c], { res, num, id });
       if (b.out) {
         C.main.forEach((c, i) => put(c, b.res[i], b.num[i], i));
@@ -575,9 +627,10 @@ function makeSea(E) {
         .sort((x, y) => x.Y - y.Y || x.X - y.X);
       v.mx = F.ends[0][0] + F.ends[1][0];
       v.my = 0;
+      v.turn = b.sea === 'deans'; // drawn a quarter turn clockwise: the island on the left, the gold on the right
     }
     // coasts: one closed line per island (and per lake), as corner points. pairs: land tiles that touch
-    const at = new Map(v.cells.filter(c => c.res !== SEA).map(c => [c.X + ',' + c.Y, c])),
+    const at = new Map(v.cells.filter(c => c.res < SEA).map(c => [c.X + ',' + c.Y, c])),
       next = new Map();
     v.pairs = [];
     v.coasts = [];
@@ -606,6 +659,8 @@ function makeSea(E) {
     ...E,
     frame,
     SHORES,
+    DOWN,
+    pile,
     ISLES,
     SHARE,
     WORLD,

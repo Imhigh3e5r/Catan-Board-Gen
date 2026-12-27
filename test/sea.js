@@ -213,6 +213,66 @@ const code = board => {
   return [];
 };
 
+// Deans Way, as it lies on the table in the photo: long side on the left, columns from left to right.
+// B = the starting island, g = gold, ? = face down. All of it has to add up to the tiles and numbers of the big box.
+const DEANS = 'BBBBBBBB ?BBBBBBB? ??BBBBBB?? ???BBB??? ?????????? ????????? g??????g'.split(' ');
+function deans(board, easy) {
+  const out = [],
+    v = E.view(board),
+    cells = v.cells.map(c => ({ ...c, name: NAMES[c.res] || '?' })),
+    columns = [3, 2, 1, 0, -1, -2, -3].map(r => cells.filter(c => c.Y === 3 * r && !c.end)),
+    at = new Map(cells.map(c => [`${c.X},${c.Y}`, c])),
+    shape = columns.map(l => l.map(c => (c.name === '?' ? '?' : c.name === 'gold' ? 'g' : 'B')).join(''));
+  if (shape.join() !== DEANS.join()) out.push('wrong shape ' + shape);
+  const land = cells.filter(c => c.id >= 0 && c.id < 100),
+    gold = cells.filter(c => c.name === 'gold'),
+    rest = E.pile(board.out.num),
+    full = OFFICIAL.world6.all,
+    count = n => land.filter(c => c.name === n).length;
+  for (const [i, n] of NAMES.entries())
+    if (count(n) + gold.filter(c => c.name === n).length + rest.tiles[i] !== full[0][n])
+      out.push(`${n} does not add up`);
+  if (
+    sorted(
+      [...land, ...gold]
+        .map(c => c.num)
+        .filter(n => n)
+        .concat(rest.nums)
+    ) !== full[1]
+  )
+    out.push('numbers do not add up');
+  if (rest.tiles.reduce((a, b) => a + b) !== cells.filter(c => c.name === '?').length)
+    out.push('the pile does not fill the map');
+  if (rest.nums.length !== rest.tiles.reduce((a, b) => a + b) - rest.tiles[5] - rest.tiles[7])
+    out.push('the pile has too few numbers');
+  if (land.some(c => !c.num !== (c.name === 'desert'))) out.push('a number is missing');
+  if (sorted(board.harb) !== HARBORS.big) out.push('wrong harbors');
+  const used = v.g.spots.flatMap(s => [s.a, s.b]);
+  if (new Set(used).size !== used.length) out.push('two harbors share a corner');
+  if (!easy) return out;
+  const dots = [0, 0, 0, 0, 0];
+  for (const c of land) {
+    if (c.res < 5) dots[c.res] += DOTS[c.num];
+    AROUND.forEach(([x, y], side) => {
+      const n = at.get(`${c.X + x},${c.Y + y}`);
+      if (!land.includes(n)) return;
+      if (n.res === c.res) out.push('matching tiles touch');
+      if (DOTS[c.num] === 5 && DOTS[n.num] === 5) out.push('a 6 or 8 touches another');
+      if (c.num === n.num) out.push('matching numbers touch');
+      const [x2, y2] = AROUND[(side + 1) % 6],
+        m = at.get(`${c.X + x2},${c.Y + y2}`);
+      if (land.includes(m) && DOTS[c.num] + DOTS[n.num] + DOTS[m.num] > 11) out.push('a spot is too strong');
+    });
+  }
+  if (Math.max(...dots) - Math.min(...dots) > 1) out.push(`uneven market ${dots}`);
+  if (DOTS[gold[0].num] !== DOTS[gold[1].num] || DOTS[gold[0].num] === 5) out.push('the gold corners are not equal');
+  v.g.spots.forEach((s, i) => {
+    if ([s.a, s.b].some(p => v.g.verts[p].hexes.some(h => board.res[h] === board.harb[i]) && board.harb[i] < 5))
+      out.push('a 2:1 harbor sits on its own resource');
+  });
+  return out;
+}
+
 const started = Date.now();
 let boards = 0,
   broken = 0,
@@ -259,6 +319,26 @@ for (const sea of ['shores', 'world'])
     ]);
   }
 
+for (const seats of [5, 6])
+  for (const [set, times] of [
+    [{}, PER_MAP * 2],
+    [{ desert: 'center' }, 1],
+    [{ desert: 'coast' }, 1],
+    [{ tiles: 5, dots: 5 }, 2],
+    [{ tiles: 10, dots: 10 }, 2],
+    [{ crazy: true }, 2]
+  ])
+    for (let i = 0; i < times; i++) {
+      const { board } = E.generate({ sea: 'deans', seats, ...set }, 8400 + i),
+        easy = !set.tiles && !set.crazy,
+        score = E.evaluate(board).total,
+        bad = [...deans(board, easy), ...code(board)];
+      if (easy) lowest = Math.min(lowest, score);
+      if (set.crazy && score >= 10) bad.push(`scores ${score.toFixed(0)}`);
+      if (!set.crazy && board.out.num.some(n => DOTS[n] === 5)) bad.push('a gold field has a 6 or 8');
+      report(`Deans Way, ${seats} players, ${JSON.stringify(set)}`, bad);
+    }
+
 // the checks themselves have to work: a setup shuffled by the normal rules has the right contents but is hardly ever fair
 const dice = E.rng(2);
 let caught = 0,
@@ -271,4 +351,8 @@ for (let i = 0; i < 160; i++) {
 console.log(
   `${boards} Seafarers boards, ${broken} broken, lowest score on easy ${lowest.toFixed(1)}, ${((Date.now() - started) / 1000).toFixed(0)} s. Random setups caught: ${caught} of 160.`
 );
+for (let i = 0; i < 40; i++) {
+  const b = E.randomBoard('deans', 5 + (i % 2), dice);
+  if (deans(b, false).length || !deans(b, true).length) wrong++;
+}
 if (broken || wrong || caught < 158 || lowest < 80) process.exit(1);
