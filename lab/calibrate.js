@@ -20,7 +20,7 @@ function load(scale, hist) {
     b = s.indexOf('/*END*/');
   s =
     s.slice(0, a) +
-    `/*SCALE*/\n  // prettier-ignore\n  const SCALE = ${JSON.stringify(scale)};\n  // prettier-ignore\n  const HIST = ${JSON.stringify(hist)};\n  ` +
+    `/*SCALE*/\n  // prettier-ignore\n  const SCALE = ${JSON.stringify({ ...E0.SCALE, ...scale })};\n  // prettier-ignore\n  const HIST = ${JSON.stringify({ ...E0.HIST, ...hist })};\n  ` +
     s.slice(b);
   fs.writeFileSync(path, s);
   delete require.cache[require.resolve('../src/engine.js')];

@@ -1,6 +1,6 @@
 # Catan board generator
 
-Fair Catan boards for 3 to 6 players, made by a formula instead of a random shuffle.
+Fair Catan boards for 3 to 6 players, with or without Seafarers, made by a formula instead of a random shuffle.
 
 ![A generated board](src/static/share.jpg)
 
@@ -35,13 +35,22 @@ All the way left is the fairest board. Sliding right asks for more variety, and 
 
 These numbers are for 3 and 4 players. The bigger map for 5 and 6 goes up to 23 pairs and 20 dots. Fair starts and useful harbors keep counting in full wherever the sliders are: in 4-player bot games the best seat won 9 more games per 100 than the worst with both sliders on the mark and 11 more all the way right, against 15 on random shuffles. The numbers live in `WILD` in `src/engine.js`.
 
+## Seafarers
+
+The boat button adds the Seafarers expansion: for 3 and 4 players with the Seafarers box, for 5 and 6 with its extension. The frame, the shape of the maps and the exact tiles, numbers and harbors come from the official rulebooks. The menu has two maps:
+
+- **New Shores.** Everyone starts on the big island, which is made with the formula above. The small islands are picked to go with it: three or four of them, never a single tile, all about equally worth the trip, and never a 6 or 8 on gold. They are 20% of the score.
+- **New World.** Every board has different islands. The land is laid out first: 3 or 4 islands, or 4 to 6 on the big map, with open sea between them and enough good spots inland. Harbors are spread along all the coasts, then the same formula fills in tiles and numbers.
+
+Easy, Medium, Hard, the sliders and crazy mode work there too. Random setups score 47 to 50 on these maps, just like on normal ones.
+
 ## Crazy mode
 
 The same formula upside down: the search keeps the worst board it can find. Matching tiles end up in big lumps, the 6s and 8s pile up in one corner and one resource gets the junk numbers. It still uses exactly the tiles, numbers and harbors from the box. In bot games one resource dried up in 93% of games, and with 4 players the first seat won 32% of them while the last won 21%.
 
 ## Does it play better?
 
-Bots played 1,110,000 full games to find out, with both sliders on the left. "Dried up" means that one resource paid less than half of the average resource. "Seat luck" is how many more games out of 100 the best seat wins than the worst one.
+Bots played 1,110,000 full games to find out, with both sliders on the left. They cannot sail, so this is about boards without Seafarers. "Dried up" means that one resource paid less than half of the average resource. "Seat luck" is how many more games out of 100 the best seat wins than the worst one.
 
 | Players | Dried up: random | Dried up: only 6s and 8s apart | Dried up: this generator | Seat luck: random | Seat luck: only 6s and 8s apart | Seat luck: this generator |
 |---|---|---|---|---|---|---|
@@ -57,17 +66,18 @@ Plain HTML, CSS and JavaScript. No framework, no server, no accounts and no trac
 | File | What it does |
 |---|---|
 | `src/engine.js` | The brain: the map, the rules, the score and the search |
+| `src/sea.js` | Seafarers: the sea frame, the small islands, the random islands, and one set of functions for every kind of board |
 | `src/art.js` | Draws the tiles, number tokens, icons and harbors |
 | `src/app.js` | Buttons, saving, sharing and everything on the page that moves |
 | `src/index.html`, `src/style.css` | The page and how it looks |
 | `src/static/` | Icons and the picture that shows up when the link is shared |
 | `build.js` | Packs it all into one file, `dist/index.html` |
 | `test/` | Checks that boards follow the rules and that the page works |
-| `lab/` | The bot league, an independent referee and the script that sets the score scale |
+| `lab/` | The bot league, an independent referee and the scripts that set the score scale |
 
 ## Changing something
 
-Edit a file in `src/` and commit it to `main`. Netlify checks 72 fresh boards, rebuilds the site and puts it live. If a check fails, the old version stays up.
+Edit a file in `src/` and commit it to `main`. Netlify makes and checks more than 200 fresh boards, rebuilds the site and puts it live. If a check fails, the old version stays up.
 
 On a computer with [Node](https://nodejs.org) (nothing to install):
 

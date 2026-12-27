@@ -17,6 +17,7 @@ const parts = {
   '/*DIGITS*/':
     '// numerals from the National Park typeface (SIL Open Font License)\nconst DIG = ' + read('digits.json') + ';',
   '/*ENGINE*/': script('engine.js'),
+  '/*SEA*/': script('sea.js'),
   '/*ART*/': script('art.js'),
   '/*APP*/': script('app.js')
 };

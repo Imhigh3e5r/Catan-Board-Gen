@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Free board generator for Catan, 3 to 6 players. A formula evens out the resources, the numbers and the starting spots instead of just shuffling them."
+      content="Free board generator for Catan and Seafarers, 3 to 6 players. A formula evens out the resources, the numbers and the starting spots instead of just shuffling them."
     />
     <meta name="theme-color" content="#1d7687" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0e4350" media="(prefers-color-scheme: dark)" />
@@ -21,7 +21,7 @@
     <meta property="og:title" content="Catan board generator" />
     <meta
       property="og:description"
-      content="Every resource pays about the same, matching tiles never touch, and first and last pick start about equal. For 3 to 6 players."
+      content="Every resource pays about the same, matching tiles never touch, and first and last pick start about equal. For 3 to 6 players, with or without Seafarers."
     />
     <meta property="og:image" content="%SITE%/share.jpg" />
     <meta property="og:image:width" content="1200" />
@@ -100,10 +100,25 @@
               />
             </svg>
           </button>
+          <button class="tool" id="boat" aria-label="Seafarers" title="Seafarers" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M11.1 1.9h1.6v13h-1.600zM14 3.700c4 1.900 6.200 5.200 6.700 9.900H14zM9.800 5.600v8H3.900c.7-3.700 2.700-6.400 5.900-8zM2 16.300h20l-2.600 4.600q-.7 1.200-2.100 1.200H6.700q-1.400 0-2.100-1.200z"
+              />
+            </svg>
+          </button>
         </div>
       </section>
       <aside class="menu" id="menu" aria-label="Settings" inert>
         <div class="info">
+          <section class="voy" id="voy" hidden>
+            <h2>Seafarers</h2>
+            <div class="seg" id="map" role="group" aria-label="Seafarers map">
+              <button data-v="shores">New Shores</button><button data-v="world">New World</button>
+            </div>
+            <p id="mapsay"></p>
+          </section>
           <section class="wild">
             <h2>Settings</h2>
             <div class="sl">
@@ -122,14 +137,14 @@
           </section>
           <section class="opt">
             <h2>Options</h2>
-            <div class="row">
+            <div class="row" id="rowd">
               <span id="ld">Desert</span>
               <div class="seg" id="desert" role="group" aria-labelledby="ld">
                 <button data-v="any">Anywhere</button><button data-v="center">Middle</button
                 ><button data-v="coast">Coast</button>
               </div>
             </div>
-            <div class="row">
+            <div class="row" id="rowh">
               <span id="lh">Harbors</span>
               <div class="seg" id="harbors" role="group" aria-labelledby="lh">
                 <button data-v="shuffled">Shuffled</button><button data-v="printed">As printed on frame</button>
@@ -145,7 +160,11 @@
           </section>
           <section class="mkt">
             <h2 id="mh">Even market</h2>
-            <p>Longer bar, pays more often. Tap one to find it on the map.</p>
+            <p>
+              Longer bar, pays more often. Tap one to find it on the map.<span id="far" hidden>
+                Outlined numbers are on the small islands.</span
+              >
+            </p>
             <div class="mk" id="market"></div>
           </section>
           <section>
@@ -188,6 +207,7 @@
     <script>
       /*DIGITS*/
       /*ENGINE*/
+      /*SEA*/
       /*ART*/
       /*APP*/
     </script>

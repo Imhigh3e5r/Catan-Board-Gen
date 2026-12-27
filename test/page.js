@@ -284,6 +284,149 @@ const E = require('../src/engine.js')(),
       'crazy mode off: score ' + (await page.textContent('#total'))
     );
 
+    // Seafarers
+    const plain = await code(),
+      boat = () => page.getAttribute('#boat', 'aria-pressed'),
+      water = () => page.locator('#board use[href="#tile7"]').count(),
+      seen = sel => page.evaluate(q => !document.querySelector(q).hidden, sel),
+      fits = () =>
+        page.evaluate(() => {
+          const b = document.getElementById('board').getBoundingClientRect();
+          return b.left >= -1 && b.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth;
+        });
+    await tap('#boat');
+    await ready();
+    ok(
+      (await boat()) === 'true' && (await tiles()) === 28 && (await water()) === 14 && (await fits()),
+      'the boat: big island and 9 small island tiles in 14 sea tiles, score ' + (await page.textContent('#total'))
+    );
+    ok(/^#b-B/.test(await code()), 'its code ' + (await code()));
+    ok(
+      (await page.locator('#market button').count()) === 6 &&
+        (await page.textContent('#checks')).includes('No 6 or 8 on gold') &&
+        (await page.locator('#checks li').count()) === 6 &&
+        !(await page.locator('#checks .bad').count()),
+      'gold is in the market list, the small islands have their own check, no warnings'
+    );
+    ok(
+      (await page.locator('#rows b').count()) === 8 &&
+        (await page.textContent('#rows')).includes('Needs Catan and Seafarers') &&
+        (await seen('#voy')) &&
+        (await seen('#rowd')) &&
+        !(await seen('#rowh')),
+      'setup list with 7 rows, no harbor option'
+    );
+    for (const [seats, land] of [
+      ['3', 22],
+      ['5', 40],
+      ['6', 40]
+    ]) {
+      await tap(`#seats [data-v="${seats}"]`);
+      await ready();
+      ok(
+        (await tiles()) === land && !(await page.locator('#checks .bad').count()),
+        `New Shores for ${seats}: ${land} tiles`
+      );
+    }
+    ok(
+      (await page.textContent('#rows')).includes('5-6 player extension of both'),
+      'it says which boxes 6 players need'
+    );
+    await tap('#seats [data-v="4"]');
+    await ready();
+    const hop = async (a, b) => {
+      await page.locator(`#board [data-h="${a}"]`).click();
+      await page.locator(`#board [data-h="${b}"]`).click();
+    };
+    const unlike = async from =>
+      page.evaluate(from => {
+        const l = [...document.querySelectorAll('#board .hx')].filter(
+          x => +x.dataset.h >= from && +x.dataset.h < from + 100
+        );
+        return [l[0], l.find(x => x.dataset.r !== l[0].dataset.r)].map(x => x.dataset.h);
+      }, from);
+    let was = await code();
+    await tap('#swap');
+    await hop(...(await unlike(0)));
+    ok((await code()) !== was, 'swapping on the big island');
+    was = await code();
+    await hop(...(await unlike(100)));
+    ok((await code()) !== was, 'swapping on the small islands');
+    was = await code();
+    await hop((await unlike(0))[0], (await unlike(100))[0]);
+    ok(
+      (await code()) === was && (await page.textContent('#tip')).startsWith('The small islands have their own tiles'),
+      'no swapping between them, and it says why'
+    );
+    await page.keyboard.press('Escape');
+    await tap('#market button:nth-child(6)');
+    ok((await page.locator('#board.lit .hx.on').count()) === 2, 'gold lights up 2 tiles');
+    await tap('#market button:nth-child(6)');
+
+    await tap('#map [data-v="world"]');
+    await ready();
+    ok(
+      (await tiles()) === 23 && (await water()) === 21 && /^#b-F/.test(await code()) && (await fits()),
+      'New World: 23 tiles in 19 sea tiles and the 2 on the frame, score ' + (await page.textContent('#total'))
+    );
+    ok(
+      !(await seen('#rowd')) &&
+        !(await seen('#rowh')) &&
+        (await page.textContent('#mapsay')).includes('12 points') &&
+        !(await page.locator('#checks .bad').count()),
+      'no desert option there, no warnings'
+    );
+    await tap('#pins');
+    ok((await page.locator('#pinlayer > g').count()) === 8, 'first spots on random islands');
+    await tap('#pins');
+    await tap('#seats [data-v="6"]');
+    await ready();
+    ok((await tiles()) === 42 && (await water()) === 23, 'New World for 6: 42 tiles');
+    const voyage = await code(),
+      crew = await browser.newPage();
+    await crew.goto(site + voyage);
+    await crew.waitForFunction(() => document.body.classList.contains('ready'));
+    ok(
+      (await crew.evaluate(() => document.querySelectorAll('#board .hx').length)) === 42 &&
+        (await crew.getAttribute('#boat', 'aria-pressed')) === 'true' &&
+        (await crew.evaluate(() => document.getElementById('board').innerHTML)) ===
+          (await page.evaluate(() => document.getElementById('board').innerHTML)),
+      'a link to a Seafarers board shows exactly the same map'
+    );
+    await crew.close();
+    await tap('#level [data-v="10"]');
+    await ready();
+    ok(
+      (await lit()) === 'Hard' && (await tiles()) === 42 && !(await page.locator('#checks .bad').count()),
+      'Hard on the sea, score ' + (await page.textContent('#total'))
+    );
+    await tap('#crazy');
+    await ready();
+    ok(
+      (await doomed()) && +(await page.textContent('#total')) < 10,
+      'crazy mode on the sea, score ' + (await page.textContent('#total'))
+    );
+    await tap('#crazy');
+    await ready();
+    await tap('#level [data-v="0"]');
+    await ready();
+    await page.reload();
+    await ready();
+    ok((await boat()) === 'true' && (await tiles()) === 42, 'reload keeps the boat and the board');
+    await tap('#boat');
+    await ready();
+    ok(
+      (await boat()) === 'false' && (await tiles()) === 30 && !(await seen('#voy')) && (await seen('#rowh')),
+      'boat off: a normal board again'
+    );
+    await tap('#back');
+    ok((await boat()) === 'true' && (await tiles()) === 42, 'going back to a Seafarers board turns the boat on again');
+    await tap('#boat');
+    await ready();
+    await tap('#seats [data-v="4"]');
+    await ready();
+    ok((await tiles()) === 19 && (await code()) !== plain, 'and off, back to 4 players');
+
     const now = await code();
     await tap('#copy');
     const link = await page.evaluate(() => navigator.clipboard.readText());

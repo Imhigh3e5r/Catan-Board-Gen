@@ -37,6 +37,9 @@ function makeArt(DIG) {
       <path d="M38 11a16 16 0 0 1-19 9a20 20 0 0 1-30 1a16 16 0 0 1-19-9q18 6 36 2t32-3z" fill="#d5dcc3"/>
       <path d="M-44-21q-11-3-13 3q3 6 11 4zM-28-24q8-7 13-1q-2 6-10 5z" fill="#4a4c44"/><path d="M-47-20q11-8 21 0q2 13-4 22q-6 6-13 0q-6-9-4-22z" fill="#33352f"/><circle cx="-41" cy="-11" r="2" fill="#fff"/><circle cx="-32" cy="-11" r="2" fill="#fff"/></g>`;
   }
+  // a gold nugget
+  const gem = (x, y, s) =>
+    `<path d="M${n(x - s)} ${n(y + s * 0.3)}L${n(x - s * 0.6)} ${n(y - s * 0.6)}L${n(x + s * 0.3)} ${n(y - s * 0.8)}L${n(x + s)} ${n(y - s * 0.1)}L${n(x + s * 0.6)} ${n(y + s * 0.7)}H${n(x - s * 0.5)}z" fill="#f5b21a"/><path d="M${n(x - s * 0.6)} ${n(y - s * 0.6)}L${n(x + s * 0.3)} ${n(y - s * 0.8)}L${n(x + s * 0.2)} ${n(y)}L${n(x - s * 0.5)} ${n(y + s * 0.1)}z" fill="#ffe27a"/>`;
   const HEX =
     'M-8.7 -95Q0 -100 8.7 -95L77.9 -55Q86.6 -50 86.6 -40V40Q86.6 50 77.9 55L8.7 95Q0 100 -8.7 95L-77.9 55Q-86.6 50 -86.6 40V-40Q-86.6 -50 -77.9 -55Z';
   const R = c => `<rect x="-90" y="-102" width="180" height="204" fill="${c}"/>`;
@@ -92,7 +95,20 @@ function makeArt(DIG) {
     R('#fbe8bd') +
       `<circle cx="34" cy="-46" r="21" fill="#f6a93b"/><path d="M-90-6h18l7-20h26l7 20h70l6-13h20l6 13h20v108H-90z" fill="#eccb8d"/><path d="M-90 12Q-30-22 24 6T90 0V102H-90z" fill="#e6bd74"/><path d="M-90 40Q-10-4 28 30T90 28V102H-90z" fill="#d3a254"/><path d="M28 30Q-2 14-90 40V102H60Q60 50 28 30z" fill="#deb166"/>
       <path d="M-26 44V-46" stroke="#4d7d4a" stroke-width="17" stroke-linecap="round"/><path d="M-26 14H-46Q-52 14-52 6V-16M-26 0H-8Q-2 0-2-8V-26" stroke="#4d7d4a" stroke-width="12" stroke-linecap="round" fill="none"/><path d="M-30 42V-44M-54 4V-15" stroke="#7bab68" stroke-width="4" stroke-linecap="round" fill="none"/>
-      <path d="M-90 70Q-30 44 20 62T90 58V102H-90z" fill="#bd8a3f"/><path d="M34 58q8-8 18-3q9-3 12 6z" fill="#8f6a33"/>`
+      <path d="M-90 70Q-30 44 20 62T90 58V102H-90z" fill="#bd8a3f"/><path d="M34 58q8-8 18-3q9-3 12 6z" fill="#8f6a33"/>`,
+    // gold field: a mine in a plum-colored hill, nuggets all over the place
+    R('#f6dcec') +
+      `<path d="M-90-14L-58-44L-30-28L4-58L40-34L62-50L90-24V102H-90z" fill="#c9a3d1"/>
+      <path d="M-90 12L-66-26L-42-60L-14-80L18-76L44-50L68-22L90 8V102H-90z" fill="#80589a"/><path d="M18-76L44-50L68-22L90 8V102H20L34 0L22-40z" fill="#5f3e78"/><path d="M-42-60L-14-80L18-76L8-66L-18-68L-34-52z" fill="#a27cb8"/>
+      <path d="M-34 30V-26L-20-50H20L34-26V30z" fill="#2a1638"/><path d="M-34 30V-26L-20-50H20L34-26V30" fill="none" stroke="#d3985a" stroke-width="9" stroke-linejoin="round"/>
+      <path d="M-30 6L-24-17L-9-35L4-27L15-39L26-19L30 6z" fill="#f5b21a"/><path d="M-24-17L-9-35L4-27L-6-15zM15-39L26-19L12-16L6-28z" fill="#ffe27a"/>` +
+      gem(-66, 22, 13) +
+      gem(66, 18, 14) +
+      gem(-52, 52, 11) +
+      `<path d="M-90 46Q-30 32 20 44T90 40V102H-90z" fill="#472c5a"/>` +
+      gem(56, 56, 12) +
+      gem(-72, 62, 9) +
+      `<path d="M-58-66l3.500 8l8 3.500l-8 3.500l-3.500 8l-3.500-8l-8-3.500l8-3.500zM58-74l2.800 6.200l6.200 2.800l-6.200 2.800l-2.800 6.200l-2.800-6.200l-6.200-2.800l6.200-2.800z" fill="#ffd34d"/>`
   ];
   // small icons, 40 x 40 box centred on 0,0
   const ICON = [
@@ -110,10 +126,12 @@ function makeArt(DIG) {
         )
         .join(''),
     c =>
-      `<path d="M-20 15L-5-15L1-5L6-11L20 15z" fill="${c}"/><path d="M-5-15L-10.500-4L-7-5.500L-4-2L-1-5.500L1-5z" fill="#fff" opacity=".85"/>`
+      `<path d="M-20 15L-5-15L1-5L6-11L20 15z" fill="${c}"/><path d="M-5-15L-10.500-4L-7-5.500L-4-2L-1-5.500L1-5z" fill="#fff" opacity=".85"/>`,
+    null,
+    c => `<path d="M-9-14H9L13-1H-13zM-17 1H-2L1 14H-21zM2 1H17L21 14H4z" fill="${c}"/>`
   ];
-  const INK = ['#1f6b47', '#bf4d26', '#84b944', '#efb02f', '#5f6f88', '#d9b36c'];
-  const ON = ['#ffffff', '#ffffff', '#1a3309', '#3d2900', '#ffffff', '#3d2900']; // readable on top of INK
+  const INK = ['#1f6b47', '#bf4d26', '#84b944', '#efb02f', '#5f6f88', '#d9b36c', '#6b4585'];
+  const ON = ['#ffffff', '#ffffff', '#1a3309', '#3d2900', '#ffffff', '#3d2900', '#ffd95c']; // readable on top of INK
   // vector numerals, centred on x
   function text(str, size, fill, x = 0, y = 0) {
     const k = size / 100;
@@ -132,7 +150,7 @@ function makeArt(DIG) {
     let dots = '';
     for (let i = 0; i < pips; i++)
       dots += `<circle cx="${n((i - (pips - 1) / 2) * 11)}" cy="${y + 28}" r="4.200" fill="${c}"/>`;
-    return `<circle cx="2" cy="${y + 5}" r="45" fill="#0a1f22" opacity=".35"/><circle cy="${y}" r="45" fill="#fffaf0"/><circle cy="${y}" r="41.500" fill="none" stroke="${red ? '#e9a79b' : '#d9d2bd'}" stroke-width="1.800"/>${text(String(num), 59, c, 0, y - 6)}${dots}`;
+    return `<g class="tok"><circle cx="2" cy="${y + 5}" r="45" fill="#0a1f22" opacity=".35"/><circle cy="${y}" r="45" fill="#fffaf0"/><circle cy="${y}" r="41.500" fill="none" stroke="${red ? '#e9a79b' : '#d9d2bd'}" stroke-width="1.800"/>${text(String(num), 59, c, 0, y - 6)}${dots}</g>`;
   }
   return { HEX, TILE, ICON, INK, ON, text, token };
 }

@@ -639,6 +639,15 @@ input[type='range']::-moz-range-thumb {
 .mk .bars span:only-child {
   border-radius: 6px;
 }
+/* numbers on the small islands are outlined */
+.mk .bars .far {
+  background: none;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+.mk .bars .near + .far {
+  margin-left: 4px;
+}
 .mk .bars i {
   font-style: normal;
 }
@@ -974,6 +983,10 @@ details[open] summary::after {
   }
   .hbig {
     display: block;
+  }
+  /* Seafarers maps are wide, so their tiles are small here: bigger numbers */
+  .chart .tok {
+    transform: translateY(22px) scale(1.26) translateY(-32px);
   }
   .nav {
     width: 46px;

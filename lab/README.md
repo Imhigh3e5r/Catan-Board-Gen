@@ -8,6 +8,7 @@ Tools that were used to build and check the generator. The website does not need
 | `referee.py` | Checks board files against the rules. Written separately from the engine, so one can catch a mistake in the other |
 | `bots/` | The bot league: a fast game simulator in C and the script that compares boards |
 | `calibrate.js` | Measures 200,000 random shuffles and writes the score scale into `src/engine.js`. Run it after changing what the score measures |
+| `calibrate_sea.js` | The same for the Seafarers maps |
 
 ```
 node export_boards.js mine.txt 4 400     # file, players, how many

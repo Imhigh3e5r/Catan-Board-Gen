@@ -8,7 +8,9 @@ function makeEngine() {
     WHEAT = 3,
     ORE = 4,
     DESERT = 5,
-    ANY = 5;
+    ANY = 5, // a 3:1 harbor
+    GOLD = 6,
+    SEA = 7;
   const PIP = [0, 0, 1, 2, 3, 4, 5, 0, 5, 4, 3, 2, 1];
   const DIRS = [
     [1, 0],
@@ -90,18 +92,100 @@ function makeEngine() {
       seats: 6
     }
   };
+  /* Seafarers. isle3 and isle6: the big island of "New Shores" for 3 and for 5-6 players (4 players use the normal island).
+     world4 and world6: the land of "New World", where the islands themselves are different on every board. */
+  SPEC.isle3 = {
+    ...SPEC.base,
+    inside: (q, r) => q >= -2 && q <= 1 && Math.abs(r) <= 2 && q + r >= -2 && q + r <= 1,
+    tiles: [3, 2, 4, 3, 2, 0],
+    nums: [2, 3, 4, 5, 5, 6, 6, 8, 8, 9, 10, 10, 11, 11],
+    harbors: [0, 1, 2, 3, 4, 5, 5, 5],
+    spots: [
+      [0, -2, 3],
+      [1, -2, 0],
+      [1, 0, 5],
+      [-1, 2, 0],
+      [-1, 2, 2],
+      [-2, 2, 3],
+      [-2, 0, 2],
+      [-2, 0, 4]
+    ],
+    printed: [],
+    dots: [9, 10],
+    two: 2,
+    redTwo: 2,
+    ring: null,
+    good: 4,
+    seats: 3,
+    key: 'i'
+  };
+  SPEC.isle6 = {
+    ...SPEC.big,
+    spots: [
+      [1, -3, 5],
+      [-1, -2, 4],
+      [2, -2, 5],
+      [-2, -1, 3],
+      [2, -1, 0],
+      [-3, 0, 2],
+      [2, 0, 1],
+      [-3, 2, 2],
+      [0, 2, 0],
+      [-2, 3, 2],
+      [-1, 3, 1]
+    ],
+    printed: [],
+    key: 'i'
+  };
+  SPEC.world4 = {
+    tiles: [5, 4, 5, 5, 4, 0],
+    nums: [2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 12],
+    harbors: [0, 1, 2, 3, 4, 5, 5, 5, 5],
+    dots: [14, 15],
+    reds: [0, 1],
+    cap: 11,
+    reach: 6,
+    two: 5,
+    redTwo: 1,
+    ring: null,
+    good: 3,
+    seats: 4,
+    key: 'w'
+  };
+  SPEC.world6 = {
+    tiles: [7, 7, 7, 7, 7, 3, 4],
+    nums: [
+      ...[2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6],
+      ...[8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 12, 12]
+    ],
+    harbors: [0, 1, 2, 2, 3, 4, 5, 5, 5, 5, 5],
+    dots: [23, 25],
+    reds: [2, 2],
+    gold: [9, 14],
+    cap: 11,
+    reach: 6,
+    two: 16,
+    redTwo: 4,
+    ring: null,
+    good: 5,
+    seats: 6,
+    key: 'w'
+  };
 
   /* ---------- geometry ---------- */
-  function geometry(mode) {
+  function geometry(mode, land, water = []) {
+    // land: [q, r] of every tile, row by row. water: sea tiles that ships can sail along, they only shorten distances
     const S = SPEC[mode],
       hexes = [],
       hid = new Map();
-    for (let r = S.r0; r <= S.r1; r++)
-      for (let q = -4; q <= 4; q++)
-        if (S.inside(q, r)) {
-          hid.set(q + ',' + r, hexes.length);
-          hexes.push({ q, r, X: 2 * q + r, Y: 3 * r });
-        }
+    if (!land) {
+      land = [];
+      for (let r = S.r0; r <= S.r1; r++) for (let q = -4; q <= 4; q++) if (S.inside(q, r)) land.push([q, r]);
+    }
+    land.forEach(([q, r]) => {
+      hid.set(q + ',' + r, hexes.length);
+      hexes.push({ q, r, X: 2 * q + r, Y: 3 * r });
+    });
     const N = hexes.length,
       vid = new Map(),
       verts = [],
@@ -137,6 +221,18 @@ function makeEngine() {
     hv.forEach(c => {
       for (let k = 0; k < 6; k++) link(c[k], c[(k + 1) % 6]);
     });
+    const V = verts.length; // corners beyond this one only touch the sea
+    water.forEach(([q, r]) => {
+      const c = cornersOf({ X: 2 * q + r, Y: 3 * r }).map(([x, y]) => {
+        const k = x + ',' + y;
+        if (!vid.has(k)) {
+          vid.set(k, verts.length);
+          verts.push({ X: x, Y: y, hexes: [], nb: [] });
+        }
+        return vid.get(k);
+      });
+      for (let k = 0; k < 6; k++) link(c[k], c[(k + 1) % 6]);
+    });
     const nb = hexes.map(h => DIRS.map(([dq, dr]) => hid.get(h.q + dq + ',' + (h.r + dr))));
     const pairs = [];
     nb.forEach((l, a) =>
@@ -144,43 +240,30 @@ function makeEngine() {
         if (b !== undefined && a < b) pairs.push(a, b);
       })
     );
-    // coast, clockwise from the top
+    // coasts, clockwise from the top, one loop per island
     const next = new Map();
     hexes.forEach((h, i) =>
       nb[i].forEach((b, s) => {
         if (b === undefined) next.set(hv[i][SIDE[s][0]], { to: hv[i][SIDE[s][1]], hex: i, side: s });
       })
     );
-    const coast = [];
-    {
-      const st = [...next.keys()].sort((a, b) => verts[a].Y - verts[b].Y || verts[a].X - verts[b].X)[0];
+    const coasts = [];
+    for (const st of [...next.keys()].sort((a, b) => verts[a].Y - verts[b].Y || verts[a].X - verts[b].X)) {
+      if (!next.has(st)) continue;
+      const loop = [];
       let p = st;
       do {
         const e = next.get(p);
-        coast.push(e);
+        next.delete(p);
+        loop.push(e);
         p = e.to;
       } while (p !== st);
+      coasts.push(loop);
     }
-    const spots = S.spots
-      .map(([q, r, s], i) => {
-        const h = hid.get(q + ',' + r),
-          a = hv[h][SIDE[s][0]],
-          b = hv[h][SIDE[s][1]];
-        return {
-          q,
-          r,
-          side: s,
-          printed: S.printed[i],
-          hex: h,
-          a,
-          b,
-          at: coast.findIndex(e => e.hex === h && e.side === s)
-        };
-      })
-      .sort((x, y) => x.at - y.at);
-    const V = verts.length,
-      vdist = verts.map((_, s) => {
-        const d = new Uint8Array(V).fill(99);
+    const coast = coasts.flat();
+    const VV = verts.length,
+      vdist = verts.slice(0, V).map((_, s) => {
+        const d = new Uint8Array(VV).fill(99);
         d[s] = 0;
         const Q = [s];
         for (let i = 0; i < Q.length; i++)
@@ -189,8 +272,10 @@ function makeEngine() {
               d[w] = d[Q[i]] + 1;
               Q.push(w);
             }
-        return d;
+        return d.subarray(0, V);
       });
+    verts.length = V;
+    verts.forEach(v => (v.nb = v.nb.filter(w => w < V)));
     const hexReach = hexes.map((_, h) =>
       Uint8Array.from({ length: V }, (_, v) => Math.min(...hv[h].map(c => vdist[c][v])))
     );
@@ -209,12 +294,9 @@ function makeEngine() {
         if (i < j && hexDist[i][j] === 2) pairs2.push(i, j);
       })
     );
-    const docks = new Set(
-      spots.filter(s => verts[s.a].hexes.length === 1 && verts[s.b].hexes.length === 1).map(s => s.hex)
-    ); // tiles that feed a harbor all alone
     const hoods = hexes.map((_, i) => [i, ...nb[i].filter(b => b !== undefined)]);
     const off = hexes.map((_, i) => Math.hypot(px[i], py[i])),
-      center = hexes.map((_, i) => i).filter(i => off[i] < (mode === 'base' ? 0.1 : 1.35));
+      center = hexes.map((_, i) => i).filter(i => off[i] < (S.tiles[5] < 2 ? 0.1 : 1.35));
     const v0 = new Int8Array(V),
       v1 = new Int8Array(V),
       v2 = new Int8Array(V);
@@ -223,37 +305,63 @@ function makeEngine() {
       v1[i] = v.hexes[1] ?? -1;
       v2[i] = v.hexes[2] ?? -1;
     });
-    return {
+    const g = {
       mode,
       S,
       N,
       V,
+      VV,
       mx,
       my,
       hexes,
+      hid,
       verts,
       hv,
       nb,
       pairs: Uint8Array.from(pairs),
       coast,
-      spots,
+      coasts,
       vdist,
       hexReach,
       hexDist,
       px,
       py,
       inner,
-      shell,
+      shell: S.ring ? shell : [],
       pairs2: Uint8Array.from(pairs2),
-      docks,
       hoods,
       center,
       v0,
       v1,
       v2
     };
+    if (S.spots) dock(g, S.spots, S.printed);
+    return g;
   }
-  const G = { base: geometry('base'), big: geometry('big') };
+  // put the harbors on the map: [q, r, side] for each one
+  function dock(g, list, printed = []) {
+    g.spots = list
+      .map(([q, r, s], i) => {
+        const h = g.hid.get(q + ',' + r);
+        return {
+          q,
+          r,
+          side: s,
+          printed: printed[i],
+          hex: h,
+          a: g.hv[h][SIDE[s][0]],
+          b: g.hv[h][SIDE[s][1]],
+          at: g.coast.findIndex(e => e.hex === h && e.side === s)
+        };
+      })
+      .sort((x, y) => x.at - y.at);
+    g.docks = new Set(
+      g.spots.filter(s => g.verts[s.a].hexes.length === 1 && g.verts[s.b].hexes.length === 1).map(s => s.hex)
+    ); // tiles that feed a harbor all alone
+    return g;
+  }
+  const G = {};
+  for (const m of ['base', 'big', 'isle3', 'isle6']) G[m] = geometry(m);
 
   /* ---------- random ---------- */
   function rng(seed) {
@@ -321,10 +429,11 @@ function makeEngine() {
     S.nums.forEach(n => left[n]++);
     const order = shuffle([0, 1, 2, 3, 4], R),
       hand = [];
-    const ok = m => {
-      for (let n = 2; n < 13; n++) if (left[n] > m) return false;
-      return true;
-    };
+    const spare = S.tiles[GOLD] || 0, // gold fields take what is left over, but never a 6 or 8
+      ok = m => {
+        for (let n = 2; n < 13; n++) if (left[n] > m + (PIP[n] === 5 ? 0 : spare)) return false;
+        return true;
+      };
     (function go(i) {
       if (i === 5) return true;
       const list = subsets(mode, S.tiles[order[i]]),
@@ -349,6 +458,7 @@ function makeEngine() {
       }
       return false;
     })(0);
+    if (spare) hand[GOLD] = [...left].flatMap((c, n) => rep(n, c));
     return hand;
   }
 
@@ -356,24 +466,23 @@ function makeEngine() {
   const W = 5,
     XP = Float64Array.from({ length: 120 }, (_, i) => Math.exp((i / 5 - 14) / 2.2));
   function scratch(g) {
-    return {
+    return (g.tmp = {
       vp: new Float64Array(g.V),
       vq: new Float64Array(g.V),
       reach: Array.from({ length: W }, () => new Uint8Array(g.V)),
-      mix: new Float64Array(36),
-      p: new Float64Array(6),
-      sx: new Float64Array(6),
-      sy: new Float64Array(6),
-      cx: new Float64Array(6),
-      cy: new Float64Array(6),
-      sup: new Float64Array(6),
-      good: new Uint8Array(6)
-    };
+      mix: new Float64Array(64),
+      p: new Float64Array(8),
+      sx: new Float64Array(8),
+      sy: new Float64Array(8),
+      cx: new Float64Array(8),
+      cy: new Float64Array(8),
+      sup: new Float64Array(8),
+      good: new Uint8Array(8)
+    });
   }
-  const tmp = { base: scratch(G.base), big: scratch(G.big) };
 
   function measure(g, res, num, out) {
-    const t = tmp[g.mode],
+    const t = g.tmp || scratch(g),
       { N, V, pairs, px, py, v0, v1, v2, hexReach, hoods, shell, pairs2, spots, S } = g;
     const { vp, vq, reach, mix, p, sx, sy, cx, cy, sup, good } = t;
     p.fill(0);
@@ -396,7 +505,7 @@ function makeEngine() {
         ra = res[a],
         rb = res[b];
       if (ra === rb) clump++;
-      else mix[ra < rb ? ra * 6 + rb : rb * 6 + ra]++;
+      else mix[ra < rb ? ra * 8 + rb : rb * 8 + ra]++;
       if (num[a] === num[b]) {
         if (num[a]) same++;
       }
@@ -413,10 +522,12 @@ function makeEngine() {
     // centres of mass
     let tx = 0,
       ty = 0,
-      tp = 0;
+      tp = 0,
+      gild = 0; // gold fields with a 6 or 8
     for (let h = 0; h < N; h++) {
       const r = res[h],
         w = PIP[num[h]];
+      if (r === GOLD && w === 5) gild++;
       p[r] += w;
       sx[r] += w * px[h];
       sy[r] += w * py[h];
@@ -447,15 +558,15 @@ function makeEngine() {
         c = v2[v],
         ra = res[a];
       let s = PIP[num[a]],
-        d = ra < 5 ? 1 : 0;
+        d = ra !== DESERT ? 1 : 0;
       if (b >= 0) {
         const rb = res[b];
         s += PIP[num[b]];
-        if (rb < 5 && rb !== ra) d++;
+        if (rb !== DESERT && rb !== ra) d++;
         if (c >= 0) {
           const rc = res[c];
           s += PIP[num[c]];
-          if (rc < 5 && rc !== ra && rc !== rb) d++;
+          if (rc !== DESERT && rc !== ra && rc !== rb) d++;
         }
       }
       vp[v] = s;
@@ -529,13 +640,13 @@ function makeEngine() {
       wtot = 0;
     for (let a = 0; a < W; a++)
       for (let b = a + 1; b < W; b++) {
-        mtot += mix[a * 6 + b];
+        mtot += mix[a * 8 + b];
         wtot += g.S.tiles[a] * g.S.tiles[b];
       }
     for (let a = 0; a < W; a++)
       for (let b = a + 1; b < W; b++) {
         const e = (mtot * g.S.tiles[a] * g.S.tiles[b]) / wtot;
-        mixv += (mix[a * 6 + b] - e) ** 2 / e;
+        mixv += (mix[a * 8 + b] - e) ** 2 / e;
       }
     // hot and cold neighbourhoods
     let fmin = 99,
@@ -575,7 +686,7 @@ function makeEngine() {
     let ring = 0;
     for (const h of shell) ring += PIP[num[h]];
     const fair = (tp * shell.length) / N;
-    out.ring = Math.abs(ring - fair) / fair;
+    out.ring = fair ? Math.abs(ring - fair) / fair : 0;
     let port = 0;
     for (const s of spots) {
       const m = vp[s.a] > vp[s.b] ? vp[s.a] : vp[s.b];
@@ -596,11 +707,13 @@ function makeEngine() {
     out.two = two;
     out.port = port;
     out.goodLeast = gl;
+    out.gild = gild;
     out.fine =
       low +
+      gild +
       Math.max(0, redTwo - S.redTwo) +
       0.5 * Math.max(0, two - S.two) +
-      0.5 * (Math.max(0, S.ring[0] - ring) + Math.max(0, ring - S.ring[1])) +
+      (S.ring ? 0.5 * (Math.max(0, S.ring[0] - ring) + Math.max(0, ring - S.ring[1])) : 0) +
       0.5 * port +
       0.3 * few +
       0.5 * pocket;
@@ -608,14 +721,14 @@ function makeEngine() {
   }
   // one roll should not flood a resource: repeated numbers, stacked reds, 2 and 12 together
   function stacking(mode, res, num) {
-    const c = new Uint8Array(6 * 13),
-      red = [0, 0, 0, 0, 0, 0],
-      low = [0, 0, 0, 0, 0, 0];
+    const c = new Uint8Array(8 * 13),
+      red = [0, 0, 0, 0, 0, 0, 0],
+      low = [0, 0, 0, 0, 0, 0, 0];
     let s = 0;
     for (let h = 0; h < res.length; h++) {
       const r = res[h],
         n = num[h];
-      if (!n) continue;
+      if (!n || r === GOLD) continue;
       s += c[r * 13 + n]++ * PIP[n];
       if (PIP[n] === 5) red[r]++;
       if (PIP[n] === 1) low[r]++;
@@ -664,15 +777,16 @@ function makeEngine() {
   ]; // road builder
   const LINES = [24, 12, 12, 12],
     ALL = 60; // drafts played per kind of player. Few drafts would let the search tune boards to exactly those
-  const TOP = { base: 32, big: 48 },
+  const TOP = { base: 32, big: 48, isle3: 32, isle6: 48, world4: 48, world6: 64 }, // 64 at most
     LOOK = 0.6,
     PICKY = 0.5; // spots considered; weight on planning ahead; how loosely near-equal spots are chosen
-  const TASTE = { base: taste(54, 1), big: taste(80, 2) }; // line, player, first or second pick, spot
-  function taste(V, seed) {
-    const R = rng(9000 + seed),
-      a = new Float32Array(ALL * 6 * 2 * V);
+  const TASTE = {}; // line, player, first or second pick, spot
+  function taste(g) {
+    if (TASTE[g.mode]) return TASTE[g.mode];
+    const R = rng(9001 + Object.keys(TOP).indexOf(g.mode)),
+      a = new Float32Array(ALL * 6 * 2 * g.VV);
     for (let i = 0; i < a.length; i++) a[i] = -PICKY * Math.log(-Math.log(0.0005 + 0.999 * R()));
-    return a;
+    return (TASTE[g.mode] = a);
   }
   const BITS = new Uint8Array(32);
   for (let i = 1; i < 32; i++) BITS[i] = BITS[i >> 1] + (i & 1);
@@ -685,11 +799,10 @@ function makeEngine() {
       });
     return m;
   }
-  const dtmp = {};
-  for (const m of ['base', 'big']) {
-    const V = G[m].V,
-      M = TOP[m];
-    dtmp[m] = {
+  function desk(g) {
+    const V = g.V,
+      M = TOP[g.mode];
+    return (g.desk = {
       kinds: new Uint8Array(V),
       tiles: new Uint8Array(V),
       dots: new Uint8Array(V * 5),
@@ -702,20 +815,26 @@ function makeEngine() {
       nhi: new Int32Array(M),
       memo: new Float32Array(M * (M + 1)),
       seen: new Uint8Array(M * (M + 1)),
+      gold: new Uint8Array(V),
       first: new Int16Array(6),
       second: new Int16Array(6)
-    };
+    });
   }
   function spotTable(g, res, num) {
-    const t = dtmp[g.mode];
+    const t = g.desk || desk(g);
     t.kinds.fill(0);
     t.tiles.fill(0);
     t.dots.fill(0);
+    t.gold.fill(0);
     for (let v = 0; v < g.V; v++) {
       const l = g.verts[v].hexes;
       for (let i = 0; i < l.length; i++) {
         const h = l[i],
           r = res[h];
+        if (r === GOLD) {
+          t.tiles[v]++;
+          t.gold[v] += PIP[num[h]];
+        }
         if (r > 4) continue;
         t.kinds[v] |= 1 << r;
         t.tiles[v]++;
@@ -729,6 +848,7 @@ function makeEngine() {
         const d = v * 5;
         o[v] =
           t.dots[d] * w[0] + t.dots[d + 1] * w[1] + t.dots[d + 2] * w[2] + t.dots[d + 3] * w[3] + t.dots[d + 4] * w[4];
+        if (t.gold[v]) o[v] += 1.3 * t.gold[v]; // gold pays any resource: worth a bit more than wheat
       }
     }
     return t;
@@ -802,8 +922,8 @@ function makeEngine() {
   }
   function playDraft(g, t, seats, line) {
     const M = TOP[g.mode],
-      V = g.V,
-      T = TASTE[g.mode],
+      V = g.VV,
+      T = taste(g),
       { ord, solo, pair, nlo, nhi, memo, seen, first, second } = t,
       calm = line < 0,
       last = seats - 1;
@@ -1082,16 +1202,17 @@ function makeEngine() {
      [best, typical shuffle, weight inside its group]. Typical values come from 200,000 random boards per size. */
   /*SCALE*/
   // prettier-ignore
-  const SCALE = {"3":{"market":{"pcv":[0.04223,0.2287,0.3],"inplay":[0.06457,0.3473,0.5],"scv":[0.07565,0.4469,0.1],"stack":[0,8,0.1]},"spread":{"clump":[0,6,0.2],"lean":[0.3271,0.7396,0.2],"leanMax":[0.4651,1.162,0.15],"reach":[1.041,1.422,0.15],"reachWorst":[1.259,1.833,0.1],"far":[4,6,0.05],"mix":[0.1127,0.5792,0.15]},"openings":{"seatGap":[0.4991,2.333,0.65],"within":[1.86,3.8,0.35]},"numbers":{"red":[0,1,0.15],"same":[0,2,0.1],"over":[0,6,0.1],"fsd":[0.2893,0.539,0.3],"tilt":[0.03448,0.1532,0.1],"ring":[0.01724,0.1264,0.1],"echo":[2,29,0.15]},"harbors":{"own":[0,5,0.4],"side":[0,2,0.2],"sd":[0.08081,0.4386,0.4]}},"4":{"market":{"pcv":[0.04223,0.2287,0.3],"inplay":[0.04938,0.3194,0.5],"scv":[0.07157,0.4469,0.1],"stack":[0,8,0.1]},"spread":{"clump":[0,6,0.2],"lean":[0.3375,0.7396,0.2],"leanMax":[0.4825,1.162,0.15],"reach":[1.022,1.422,0.15],"reachWorst":[1.222,1.833,0.1],"far":[4,6,0.05],"mix":[0.1102,0.5792,0.15]},"openings":{"seatGap":[0.8062,2.802,0.65],"within":[2.68,4.69,0.35]},"numbers":{"red":[0,1,0.15],"same":[0,2,0.1],"over":[0,6,0.1],"fsd":[0.3101,0.539,0.3],"tilt":[0.02986,0.1532,0.1],"ring":[0.01724,0.1264,0.1],"echo":[3,29,0.15]},"harbors":{"own":[0,5,0.4],"side":[0,2,0.2],"sd":[0.08835,0.4386,0.4]}},"5":{"market":{"pcv":[0.02784,0.1746,0.3],"inplay":[0.04425,0.2748,0.5],"scv":[0.07155,0.3744,0.1],"stack":[0,22,0.1]},"spread":{"clump":[0,11,0.2],"lean":[0.2906,0.7428,0.2],"leanMax":[0.4495,1.169,0.15],"reach":[0.9775,1.39,0.15],"reachWorst":[1.125,1.75,0.1],"far":[4,6,0.05],"mix":[0.1036,0.6055,0.15]},"openings":{"seatGap":[0.8316,2.902,0.65],"within":[3.118,5.199,0.35]},"numbers":{"red":[0,2,0.15],"same":[0,4,0.1],"over":[0,10,0.1],"fsd":[0.3258,0.5814,0.3],"tilt":[0.03409,0.1674,0.1],"ring":[0.01136,0.09091,0.1],"echo":[11,62,0.15]},"harbors":{"own":[0,6,0.4],"side":[0,2,0.2],"sd":[0.09735,0.4609,0.4]}},"6":{"market":{"pcv":[0.02784,0.1746,0.3],"inplay":[0.0445,0.2591,0.5],"scv":[0.0642,0.3744,0.1],"stack":[0,22,0.1]},"spread":{"clump":[0,11,0.2],"lean":[0.3082,0.7428,0.2],"leanMax":[0.4488,1.169,0.15],"reach":[0.9775,1.39,0.15],"reachWorst":[1.137,1.75,0.1],"far":[4,6,0.05],"mix":[0.08008,0.6055,0.15]},"openings":{"seatGap":[1.006,3.13,0.65],"within":[3.619,5.663,0.35]},"numbers":{"red":[0,2,0.15],"same":[0,4,0.1],"over":[0,10,0.1],"fsd":[0.3234,0.5814,0.3],"tilt":[0.03007,0.1674,0.1],"ring":[0.01136,0.09091,0.1],"echo":[12,62,0.15]},"harbors":{"own":[0,6,0.4],"side":[0,2,0.2],"sd":[0.1037,0.4609,0.4]}}};
+  const SCALE = {"3":{"market":{"pcv":[0.04223,0.2287,0.3],"inplay":[0.06457,0.3473,0.5],"scv":[0.07565,0.4469,0.1],"stack":[0,8,0.1]},"spread":{"clump":[0,6,0.2],"lean":[0.3271,0.7396,0.2],"leanMax":[0.4651,1.162,0.15],"reach":[1.041,1.422,0.15],"reachWorst":[1.259,1.833,0.1],"far":[4,6,0.05],"mix":[0.1127,0.5792,0.15]},"openings":{"seatGap":[0.4991,2.333,0.65],"within":[1.86,3.8,0.35]},"numbers":{"red":[0,1,0.15],"same":[0,2,0.1],"over":[0,6,0.1],"fsd":[0.2893,0.539,0.3],"tilt":[0.03448,0.1532,0.1],"ring":[0.01724,0.1264,0.1],"echo":[2,29,0.15]},"harbors":{"own":[0,5,0.4],"side":[0,2,0.2],"sd":[0.08081,0.4386,0.4]}},"4":{"market":{"pcv":[0.04223,0.2287,0.3],"inplay":[0.04938,0.3194,0.5],"scv":[0.07157,0.4469,0.1],"stack":[0,8,0.1]},"spread":{"clump":[0,6,0.2],"lean":[0.3375,0.7396,0.2],"leanMax":[0.4825,1.162,0.15],"reach":[1.022,1.422,0.15],"reachWorst":[1.222,1.833,0.1],"far":[4,6,0.05],"mix":[0.1102,0.5792,0.15]},"openings":{"seatGap":[0.8062,2.802,0.65],"within":[2.68,4.69,0.35]},"numbers":{"red":[0,1,0.15],"same":[0,2,0.1],"over":[0,6,0.1],"fsd":[0.3101,0.539,0.3],"tilt":[0.02986,0.1532,0.1],"ring":[0.01724,0.1264,0.1],"echo":[3,29,0.15]},"harbors":{"own":[0,5,0.4],"side":[0,2,0.2],"sd":[0.08835,0.4386,0.4]}},"5":{"market":{"pcv":[0.02784,0.1746,0.3],"inplay":[0.04425,0.2748,0.5],"scv":[0.07155,0.3744,0.1],"stack":[0,22,0.1]},"spread":{"clump":[0,11,0.2],"lean":[0.2906,0.7428,0.2],"leanMax":[0.4495,1.169,0.15],"reach":[0.9775,1.39,0.15],"reachWorst":[1.125,1.75,0.1],"far":[4,6,0.05],"mix":[0.1036,0.6055,0.15]},"openings":{"seatGap":[0.8316,2.902,0.65],"within":[3.118,5.199,0.35]},"numbers":{"red":[0,2,0.15],"same":[0,4,0.1],"over":[0,10,0.1],"fsd":[0.3258,0.5814,0.3],"tilt":[0.03409,0.1674,0.1],"ring":[0.01136,0.09091,0.1],"echo":[11,62,0.15]},"harbors":{"own":[0,6,0.4],"side":[0,2,0.2],"sd":[0.09735,0.4609,0.4]}},"6":{"market":{"pcv":[0.02784,0.1746,0.3],"inplay":[0.0445,0.2591,0.5],"scv":[0.0642,0.3744,0.1],"stack":[0,22,0.1]},"spread":{"clump":[0,11,0.2],"lean":[0.3082,0.7428,0.2],"leanMax":[0.4488,1.169,0.15],"reach":[0.9775,1.39,0.15],"reachWorst":[1.137,1.75,0.1],"far":[4,6,0.05],"mix":[0.08008,0.6055,0.15]},"openings":{"seatGap":[1.006,3.13,0.65],"within":[3.619,5.663,0.35]},"numbers":{"red":[0,2,0.15],"same":[0,4,0.1],"over":[0,10,0.1],"fsd":[0.3234,0.5814,0.3],"tilt":[0.03007,0.1674,0.1],"ring":[0.01136,0.09091,0.1],"echo":[12,62,0.15]},"harbors":{"own":[0,6,0.4],"side":[0,2,0.2],"sd":[0.1037,0.4609,0.4]}},"i3":{"market":{"pcv":[0.05103,0.3268,0.3],"inplay":[0.07768,0.3851,0.5],"scv":[0.06662,0.4995,0.1],"stack":[0,5,0.1]},"spread":{"clump":[0,4,0.2],"lean":[0.3737,0.7421,0.2],"leanMax":[0.5512,1.209,0.15],"reach":[1.086,1.433,0.15],"reachWorst":[1.5,2.119,0.1],"far":[4,6,0.05],"mix":[0.1387,0.541,0.15]},"openings":{"seatGap":[0.6547,2.444,0.65],"within":[2.273,3.894,0.35]},"numbers":{"red":[0,2,0.1667],"same":[0,2,0.1111],"over":[0,8,0.1111],"fsd":[0.2918,0.4545,0.3333],"tilt":[0.03608,0.1267,0.1111],"echo":[2,25,0.1667]},"harbors":{"own":[0,6,0.4],"side":[0,1,0.2],"sd":[0.06931,0.3849,0.4]}},"i5":{"market":{"pcv":[0.02784,0.1746,0.3],"inplay":[0.04895,0.2746,0.5],"scv":[0.05643,0.3749,0.1],"stack":[0,22,0.1]},"spread":{"clump":[0,11,0.2],"lean":[0.3241,0.7436,0.2],"leanMax":[0.4453,1.168,0.15],"reach":[0.9775,1.39,0.15],"reachWorst":[1.125,1.75,0.1],"far":[4,6,0.05],"mix":[0.0893,0.6076,0.15]},"openings":{"seatGap":[0.8328,2.899,0.65],"within":[3.035,5.199,0.35]},"numbers":{"red":[0,2,0.15],"same":[0,4,0.1],"over":[0,10,0.1],"fsd":[0.3072,0.5817,0.3],"tilt":[0.04097,0.1674,0.1],"ring":[0.01136,0.09091,0.1],"echo":[12,62,0.15]},"harbors":{"own":[0,6,0.4],"side":[0,2,0.2],"sd":[0.09337,0.4345,0.4]}},"i6":{"market":{"pcv":[0.02784,0.1746,0.3],"inplay":[0.04144,0.2585,0.5],"scv":[0.05946,0.3747,0.1],"stack":[0,22,0.1]},"spread":{"clump":[0,11,0.2],"lean":[0.3136,0.7427,0.2],"leanMax":[0.4511,1.167,0.15],"reach":[0.98,1.39,0.15],"reachWorst":[1.125,1.75,0.1],"far":[4,6,0.05],"mix":[0.09366,0.6062,0.15]},"openings":{"seatGap":[1.018,3.127,0.65],"within":[3.61,5.655,0.35]},"numbers":{"red":[0,2,0.15],"same":[0,4,0.1],"over":[0,10,0.1],"fsd":[0.3405,0.5807,0.3],"tilt":[0.05905,0.1651,0.1],"ring":[0.01136,0.09091,0.1],"echo":[14,62,0.15]},"harbors":{"own":[0,6,0.4],"side":[0,2,0.2],"sd":[0.08724,0.4355,0.4]}},"w3":{"market":{"pcv":[0.02703,0.1833,0.3],"inplay":[0.04648,0.3382,0.5],"scv":[0.07561,0.4407,0.1],"stack":[0,13,0.1]},"spread":{"clump":[0,5,0.2],"lean":[0.329,0.949,0.2],"leanMax":[0.4918,1.491,0.15],"reach":[1.307,1.965,0.15],"reachWorst":[1.525,2.488,0.1],"far":[5,8,0.05],"mix":[0.08305,0.6867,0.15]},"openings":{"seatGap":[0.3748,2.483,0.65],"within":[1.6,3.867,0.35]},"numbers":{"red":[0,1,0.1667],"same":[0,2,0.1111],"over":[0,2,0.1111],"fsd":[0.2695,0.6399,0.3333],"tilt":[0.03246,0.1616,0.1111],"echo":[3,32,0.1667]},"harbors":{"own":[0,5,0.4],"side":[0,2,0.2],"sd":[0.07213,0.4528,0.4]}},"w4":{"market":{"pcv":[0.02703,0.1833,0.3],"inplay":[0.04493,0.3087,0.5],"scv":[0.07262,0.4409,0.1],"stack":[0,13,0.1]},"spread":{"clump":[0,5,0.2],"lean":[0.3449,0.9483,0.2],"leanMax":[0.4456,1.491,0.15],"reach":[1.33,1.965,0.15],"reachWorst":[1.536,2.488,0.1],"far":[5,8,0.05],"mix":[0.1187,0.6867,0.15]},"openings":{"seatGap":[0.6853,3.02,0.65],"within":[2.391,4.764,0.35]},"numbers":{"red":[0,1,0.1667],"same":[0,2,0.1111],"over":[0,2,0.1111],"fsd":[0.2475,0.6412,0.3333],"tilt":[0.03642,0.1624,0.1111],"echo":[3,32,0.1667]},"harbors":{"own":[0,5,0.4],"side":[0,1,0.2],"sd":[0.08172,0.4526,0.4]}},"w5":{"market":{"pcv":[0.01653,0.1236,0.3],"inplay":[0.04469,0.2647,0.5],"scv":[0.05823,0.3631,0.1],"stack":[0,50,0.1]},"spread":{"clump":[0,9,0.2],"lean":[0.4012,0.9853,0.2],"leanMax":[0.5571,1.582,0.15],"reach":[1.495,1.997,0.15],"reachWorst":[1.566,2.408,0.1],"far":[6,9,0.05],"mix":[0.1151,0.7,0.15]},"openings":{"seatGap":[0.7896,3.069,0.65],"within":[3.141,5.383,0.35]},"numbers":{"red":[0,4,0.1667],"same":[0,5,0.1111],"over":[0,11,0.1111],"fsd":[0.3788,0.7391,0.3333],"tilt":[0.04145,0.1922,0.1111],"echo":[21,88,0.1667]},"harbors":{"own":[0,6,0.4],"side":[0,2,0.2],"sd":[0.09329,0.4801,0.4]}},"w6":{"market":{"pcv":[0.01653,0.1232,0.3],"inplay":[0.03452,0.2482,0.5],"scv":[0.05128,0.3637,0.1],"stack":[0,50,0.1]},"spread":{"clump":[0,9,0.2],"lean":[0.3611,0.9846,0.2],"leanMax":[0.4958,1.584,0.15],"reach":[1.478,1.997,0.15],"reachWorst":[1.586,2.409,0.1],"far":[6,9,0.05],"mix":[0.1,0.7,0.15]},"openings":{"seatGap":[0.9678,3.336,0.65],"within":[3.565,5.874,0.35]},"numbers":{"red":[0,4,0.1667],"same":[0,5,0.1111],"over":[0,11,0.1111],"fsd":[0.3637,0.7388,0.3333],"tilt":[0.05225,0.1924,0.1111],"echo":[21,88,0.1667]},"harbors":{"own":[0,6,0.4],"side":[0,2,0.2],"sd":[0.1263,0.48,0.4]}}};
   // prettier-ignore
-  const HIST = {"3":{"n":200000,"mid":48.66,"max":84.47,"bins":[0,0,0,1,1,1,3,6,8,13,25,39,62,90,128,181,244,313,395,488,578,657,727,776,805,797,749,678,601,493,385,287,196,128,75,40,19,8,4,1,0,0,0,0,0,0,0,0,0,0]},"4":{"n":200000,"mid":48.75,"max":84.43,"bins":[0,0,0,0,1,1,2,4,6,12,22,35,56,82,120,174,232,305,387,485,577,669,731,789,824,807,773,703,604,504,373,277,195,121,68,35,16,7,2,1,0,0,0,0,0,0,0,0,0,0]},"5":{"n":200000,"mid":48.12,"max":81.4,"bins":[0,0,0,0,0,1,1,4,8,12,18,33,53,82,123,171,237,322,412,510,628,710,786,839,876,836,786,693,583,449,325,223,139,74,40,17,7,2,1,0,0,0,0,0,0,0,0,0,0,0]},"6":{"n":200000,"mid":48.11,"max":80.11,"bins":[0,0,0,0,0,1,2,4,7,11,19,32,51,78,117,178,238,328,408,522,615,713,783,844,865,845,784,683,574,461,324,226,141,77,39,18,7,3,1,0,0,0,0,0,0,0,0,0,0,0]}};
+  const HIST = {"3":{"n":200000,"mid":48.66,"max":84.47,"bins":[0,0,0,1,1,1,3,6,8,13,25,39,62,90,128,181,244,313,395,488,578,657,727,776,805,797,749,678,601,493,385,287,196,128,75,40,19,8,4,1,0,0,0,0,0,0,0,0,0,0]},"4":{"n":200000,"mid":48.75,"max":84.43,"bins":[0,0,0,0,1,1,2,4,6,12,22,35,56,82,120,174,232,305,387,485,577,669,731,789,824,807,773,703,604,504,373,277,195,121,68,35,16,7,2,1,0,0,0,0,0,0,0,0,0,0]},"5":{"n":200000,"mid":48.12,"max":81.4,"bins":[0,0,0,0,0,1,1,4,8,12,18,33,53,82,123,171,237,322,412,510,628,710,786,839,876,836,786,693,583,449,325,223,139,74,40,17,7,2,1,0,0,0,0,0,0,0,0,0,0,0]},"6":{"n":200000,"mid":48.11,"max":80.11,"bins":[0,0,0,0,0,1,2,4,7,11,19,32,51,78,117,178,238,328,408,522,615,713,783,844,865,845,784,683,574,461,324,226,141,77,39,18,7,3,1,0,0,0,0,0,0,0,0,0,0,0]},"shores3":{"n":200000,"mid":50.01,"max":84.6,"bins":[0,0,0,0,0,0,0,1,2,3,7,14,24,42,68,107,161,231,317,418,521,648,736,833,862,882,852,767,679,551,439,323,214,141,79,43,20,9,4,1,0,0,0,0,0,0,0,0,0,0]},"shores4":{"n":200000,"mid":49.82,"max":83.17,"bins":[0,0,0,0,0,0,0,1,1,3,5,10,19,36,62,93,149,218,304,413,533,661,781,874,921,933,904,813,680,554,405,270,171,97,50,23,10,3,1,0,0,0,0,0,0,0,0,0,0,0]},"shores5":{"n":200000,"mid":47.38,"max":80.59,"bins":[0,0,0,0,0,1,1,2,5,9,16,30,50,79,123,182,259,345,450,560,673,772,843,870,869,836,757,661,529,397,281,184,109,61,31,11,4,1,1,0,0,0,0,0,0,0,0,0,0,0]},"shores6":{"n":200000,"mid":47.38,"max":78.55,"bins":[0,0,0,0,0,0,1,3,4,9,17,29,49,80,126,180,261,337,446,566,680,768,843,876,879,833,762,644,522,409,281,182,110,60,27,11,4,1,0,0,0,0,0,0,0,0,0,0,0,0]},"world3":{"n":200000,"mid":48.53,"max":79.84,"bins":[0,0,0,0,0,1,2,4,6,13,22,33,50,78,115,163,233,310,399,496,588,688,754,823,844,832,795,716,606,486,354,252,160,94,49,22,9,3,1,0,0,0,0,0,0,0,0,0,0,0]},"world4":{"n":200000,"mid":47.81,"max":82.01,"bins":[0,0,0,0,0,1,3,5,8,15,24,38,58,87,132,187,254,338,430,525,631,718,786,843,844,818,761,677,564,440,330,220,130,72,38,16,6,2,0,0,0,0,0,0,0,0,0,0,0,0]},"world5":{"n":200000,"mid":48.27,"max":78.52,"bins":[0,0,0,0,0,1,1,3,5,10,16,28,45,67,108,155,219,306,392,510,606,725,811,869,896,886,825,718,595,449,320,205,117,65,28,14,4,1,0,0,0,0,0,0,0,0,0,0,0,0]},"world6":{"n":200000,"mid":48.26,"max":77.88,"bins":[0,0,0,0,0,1,1,2,5,9,15,26,41,66,102,153,218,299,387,502,613,735,816,889,922,896,834,716,589,438,309,203,112,60,26,11,4,1,0,0,0,0,0,0,0,0,0,0,0,0]}};
   /*END*/
   const WEIGHTS = { market: 0.3, spread: 0.3, openings: 0.2, numbers: 0.1, harbors: 0.1 };
   const HARD = 6;
+  const scaleOf = (mode, seats) => SCALE[(SPEC[mode].key || '') + seats];
   const FAST = {}; // flat list for the search: name, best, 1/(typical-best), weight
-  for (const m of ['base', 'big']) {
+  for (const m in SPEC) {
     FAST[m] = [];
-    const Z = SCALE[SPEC[m].seats];
+    const Z = scaleOf(m, SPEC[m].seats);
     for (const grp of ['market', 'spread', 'numbers'])
       for (const k in Z[grp]) {
         if (k === 'stack' || k === 'pcv' || k === 'inplay') continue;
@@ -1125,12 +1246,38 @@ function makeEngine() {
       top: [11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 15]
     }
   };
+  WILD.isle6 = WILD.big;
+  WILD.isle3 = {
+    pairs: [0, 1, 1, 2, 3, 3, 4, 5, 7, 8, 10],
+    reach: WILD.base.reach,
+    gap: [1, 2, 4, 5, 6, 8, 9, 11, 12, 14, 16],
+    heat: [0.27, 0.3, 0.33, 0.36, 0.39, 0.42, 0.455, 0.54, 0.63, 0.72, 0.8],
+    red: [0, 0, 0, 0, 0, 1, 2, 2, 3, 4, 5],
+    top: [11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 15]
+  };
+  WILD.world4 = {
+    ...WILD.base,
+    reach: [6, 6, 6, 7, 7, 8, 15, 15, 15, 15, 15],
+    heat: [0.36, 0.39, 0.42, 0.45, 0.48, 0.52, 0.555, 0.63, 0.71, 0.79, 0.87]
+  };
+  WILD.world6 = {
+    pairs: [0, 2, 3, 5, 6, 8, 9, 12, 15, 18, 21],
+    reach: WILD.world4.reach,
+    gap: [1, 2, 3, 4, 6, 7, 8, 11, 13, 16, 18],
+    heat: [0.5, 0.53, 0.57, 0.6, 0.64, 0.68, 0.715, 0.79, 0.87, 0.94, 1.01],
+    red: [0, 0, 0, 0, 0, 2, 4, 5, 7, 9, 11],
+    top: [11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 15]
+  };
   /* ---------- crazy mode ----------
      The formula upside down. Everything it normally avoids now earns points, counted in steps of one normal random shuffle. */
   const NORMAL = {
     base: { clump: 6, gap: 7, fsd: 0.54, red: 1.5, same: 2, far: 6, over: 6, seatGap: 2.33, sd: 0.44 },
     big: { clump: 11, gap: 8, fsd: 0.58, red: 2.5, same: 4, far: 6, over: 10, seatGap: 3, sd: 0.44 }
   };
+  NORMAL.isle6 = NORMAL.big;
+  NORMAL.isle3 = { clump: 4, gap: 9, fsd: 0.455, red: 2, same: 2, far: 6, over: 8, seatGap: 2.44, sd: 0.385 };
+  NORMAL.world4 = { clump: 6, gap: 7, fsd: 0.555, red: 1.5, same: 2, far: 8, over: 5, seatGap: 2.5, sd: 0.44 };
+  NORMAL.world6 = { clump: 9, gap: 8, fsd: 0.715, red: 4, same: 5, far: 9, over: 12, seatGap: 3.2, sd: 0.48 };
   function ruin(g, o) {
     const n = NORMAL[g.mode];
     return (
@@ -1154,7 +1301,7 @@ function makeEngine() {
     if (crazy) return { crazy, dots: 1 };
     if (!tiles && !dots) return null;
     const w = WILD[mode],
-      Z = SCALE[seats],
+      Z = scaleOf(mode, seats),
       left = { market: 1, spread: 1, openings: 1, numbers: 1, harbors: 1 }, // the more a slider asks for, the less the matching part of the score counts
       gone = [],
       scale = {},
@@ -1193,13 +1340,13 @@ function makeEngine() {
   }
   function miss(g, o, aim) {
     // how far a board is from what the sliders ask for, 0 = exactly that
-    let x = Math.max(0, o.far - aim.reach) + 0.5 * o.port;
+    let x = Math.max(0, o.far - aim.reach) + 0.5 * o.port + o.gild;
     x += aim.tiles ? Math.abs(o.clump - aim.pairs) : o.clump;
     if (aim.dots) {
       x += 0.7 * Math.abs(o.gap - aim.gap) + 12 * Math.max(0, Math.abs(o.fsd - aim.heat) - 0.03);
       x += Math.max(0, o.red - aim.red) + Math.max(0, o.top - aim.top);
       if (aim.dots < 4) x += o.same + o.low;
-    } else x += o.red + o.same + o.over + o.fine - 0.5 * o.port - 0.3 * o.few;
+    } else x += o.red + o.same + o.over + o.fine - 0.5 * o.port - 0.3 * o.few - o.gild;
     return x;
   }
 
@@ -1237,14 +1384,15 @@ function makeEngine() {
     for (const k in Z) if (!skip || !LATE.includes(k)) u += load(Z, raw, k);
     return Math.max(0, 100 - 50 * u);
   };
-  function evaluate(mode, b, seats = SPEC[mode].seats, floor = -1e9, raw, dock, Z = SCALE[seats]) {
-    // floor: give up (null) when even a perfect draft could not lift the total this high; raw, dock: measurements the caller already has
-    const g = G[mode],
+  const mapOf = b => b.g || G[b.mode]; // islands that change from board to board travel with the board
+  function evaluate(mode, b, seats = SPEC[mode].seats, floor = -1e9, raw, quay, Z = scaleOf(mode, seats)) {
+    // floor: give up (null) when even a perfect draft could not lift the total this high; raw, quay: measurements the caller already has
+    const g = b.g || G[mode],
       part = {};
     raw = raw || measure(g, b.res, b.num, {});
     raw.stack = stacking(mode, b.res, b.num);
     raw.echo = echo(g, b.num);
-    Object.assign(raw, dock || harborCost(g, harborPower(g, b.res, b.num), b.harb));
+    Object.assign(raw, quay || harborCost(g, harborPower(g, b.res, b.num), b.harb));
     let hope = 0;
     for (const grp in Z) hope += WEIGHTS[grp] * grade(Z[grp], raw, true);
     if (hope < floor) return null;
@@ -1263,7 +1411,7 @@ function makeEngine() {
   }
   // rules a generated board may never break; with a slider up, missing what it asks for counts instead
   function broken(mode, b, fixed, aim) {
-    const g = G[mode],
+    const g = b.g || G[mode],
       S = g.S,
       o = measure(g, b.res, b.num, {}),
       out = [];
@@ -1296,15 +1444,25 @@ function makeEngine() {
       : g.hexes.map((_, i) => i).filter(i => !g.docks.has(i) && (where !== 'coast' || !g.inner.includes(i)));
   }
   function pickDesert(g, where, R) {
+    const k = g.S.tiles[DESERT];
+    if (!k) return [];
     const l = shuffle(desertSpots(g, where).slice(), R);
-    if (g.S.tiles[5] === 1) return [l[0]];
+    if (k === 1) return [l[0]];
     for (const a of l) {
-      const b = l.filter(h => g.hexDist[a][h] > 1);
-      if (b.length) return [a, b[(R() * b.length) | 0]];
+      const got = [a];
+      let free = l;
+      while (got.length < k) {
+        free = free.filter(h => g.hexDist[got[got.length - 1]][h] > 1);
+        if (!free.length) break;
+        got.push(free[(R() * free.length) | 0]);
+      }
+      if (got.length === k) return got;
     }
+    return l.slice(0, k);
   }
   function valid(mode, res, num, r) {
     // is resource r still a legal, even hand?
+    if (r === DESERT) return true;
     const S = SPEC[mode];
     let dots = 0,
       red = 0,
@@ -1314,12 +1472,13 @@ function makeEngine() {
       if (res[h] === r) {
         const n = num[h],
           p = PIP[n];
-        if ((seen >> n) & 1) return false;
+        if ((seen >> n) & 1 && r !== GOLD) return false;
         seen |= 1 << n;
         dots += p;
         if (p === 5) red++;
         if (p === 1) low++;
       }
+    if (r === GOLD) return !red && dots >= S.gold[0] && dots <= S.gold[1];
     return dots >= S.dots[0] && dots <= S.dots[1] && red >= S.reds[0] && red <= S.reds[1] && low <= 1;
   }
   // tiles that would touch a printed 2:1 harbor of their own resource: flat list of hex, resource
@@ -1371,7 +1530,7 @@ function makeEngine() {
         na = num[a],
         nb = num[b];
       if (a === b) continue;
-      const onlyNum = R() < 0.25 && ra < 5 && rb < 5 && ra !== rb && na !== nb;
+      const onlyNum = R() < 0.25 && ra !== DESERT && rb !== DESERT && ra !== rb && na !== nb;
       if (onlyNum) {
         num[a] = nb;
         num[b] = na;
@@ -1413,9 +1572,9 @@ function makeEngine() {
     const res = b.res.slice(),
       num = b.num.slice(),
       harb = b.harb.slice(),
-      B = { res, num, harb },
+      B = { res, num, harb, g: b.g },
       K = harb.length,
-      keep = { res: b.res, num: b.num, harb: b.harb, bad: 99, total: -1e9 };
+      keep = { res: b.res, num: b.num, harb: b.harb, g: b.g, bad: 99, total: -1e9 };
     let tiles = 0,
       bad = 0,
       tried = 0;
@@ -1481,7 +1640,7 @@ function makeEngine() {
           num[c] = nc;
         };
         if (kind < 0.45) {
-          if (ra > 4 || rc > 4 || ra === rc || na === nc) continue;
+          if (ra === DESERT || rc === DESERT || ra === rc || na === nc) continue;
           num[a] = nc;
           num[c] = na;
           if (!aim?.dots && (!valid(mode, res, num, ra) || !valid(mode, res, num, rc))) {
@@ -1509,9 +1668,9 @@ function makeEngine() {
   }
   const LEVEL = {
     swarm: 8,
-    steps: { base: 2200, big: 3000 },
+    steps: { base: 2200, big: 3000, isle3: 2200, isle6: 3000, world4: 2600, world6: 3600 },
     finalists: 3,
-    polish: { base: 1200, big: 1200 },
+    polish: 1200,
     target: 94.5,
     rounds: 2,
     cap: 1500
@@ -1526,11 +1685,12 @@ function makeEngine() {
   }
   function* hunt(mode, opt = {}, seed = (Math.random() * 4294967296) >>> 0, level = LEVEL) {
     // hands control back after every small step, so the page stays alive even without a worker
-    const g = G[mode],
-      R = rng(seed),
+    // opt.map: gives a new set of islands every time, for maps that are not always the same
+    const R = rng(seed),
       t0 = Date.now(),
       late = () => Date.now() - t0 > level.cap;
-    opt = { desert: 'any', harbors: 'shuffled', seats: g.S.seats, ...opt };
+    opt = { desert: 'any', harbors: 'shuffled', seats: SPEC[mode].seats, ...opt };
+    let g = opt.map ? opt.map(R) : G[mode];
     const fixed = opt.harbors === 'printed',
       printed = Uint8Array.from(g.spots, s => s.printed);
     let tested = 0,
@@ -1542,7 +1702,12 @@ function makeEngine() {
       const pool = [];
       for (let i = 0; i < level.swarm && (i < 4 || !late()); i++) {
         // a swarm of separate searches, each from its own market deal
+        if (opt.map && (i || round)) {
+          g = opt.map(R);
+          opt.at = pickDesert(g, opt.desert, R);
+        }
         const b = anneal(g, opt, R, level.steps[mode]);
+        if (opt.map) b.g = g;
         tested += b.tried;
         b.harb = fixed ? printed.slice() : placeHarbors(g, b.res, b.num, R);
         b.total = aim?.crazy
@@ -1554,7 +1719,7 @@ function makeEngine() {
       pool.sort((a, b) => b.total - a.total);
       for (const b of pool.slice(0, level.finalists)) {
         if (best && late()) break;
-        const p = polish(g, b, opt, R, level.polish[mode]);
+        const p = polish(b.g || g, b, opt, R, level.polish);
         tested += p.tried;
         yield tested;
         if (aim?.crazy || (!p.bad && !broken(mode, p, fixed, aim).length)) {
@@ -1566,12 +1731,12 @@ function makeEngine() {
     }
     best = best || spare;
     const board = { mode, res: best.res, num: best.num, harb: best.harb };
+    if (best.g) board.g = best.g;
     return { board, seed, tested, ...evaluate(mode, board, opt.seats) };
   }
   function randomBoard(mode, R) {
     // a plain shuffle, only used to calibrate the score
     const S = SPEC[mode],
-      N = G[mode].N,
       bag = [];
     S.tiles.forEach((c, r) => {
       for (let i = 0; i < c; i++) bag.push(r);
@@ -1702,6 +1867,19 @@ function makeEngine() {
   }
 
   return {
+    DIRS,
+    geometry,
+    dock,
+    mapOf,
+    scaleOf,
+    rank,
+    unrank,
+    ways,
+    tally,
+    checkOf,
+    ABC,
+    GOLD,
+    SEA,
     encode,
     decode,
     HIST,
